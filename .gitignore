@@ -1,0 +1,22 @@
+# secrets
+.env
+*.session
+*.session-journal
+
+# runtime data
+data/
+downloads/
+fonts/
+Templates/fonts/
+Templates/assets/
+samples/
+.cache/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+_refs/
+logs/
+*.log
+heartbeat.json

@@ -1,0 +1,215 @@
+"""Episode caption templates + quality button layouts.
+
+The caption is a classic HTML caption (it travels with the video/photo file).
+`EPISODE_CAPTION_STYLE=variant` (default) is the upgraded layout; `classic`
+keeps the short original format.
+"""
+
+from __future__ import annotations
+
+import re
+
+from config import BRAND_NAME, MAIN_CHANNEL_URL, SUPPORT_URL
+from autoanime.utils.formatting import escape, strip_html, truncate
+from autoanime.ui.keys import btn, kb, SUCCESS, PRIMARY, DANGER, DEFAULT
+
+DIVIDER = "━━━━━━━━━━━━━━━━━━━━"
+SMALL_DIVIDER = "──────────────────────"
+
+
+def make_ep_key(title: str, season: str | int, episode: str | int) -> str:
+    """Compact, callback-safe episode key: 'solo-leveling:1:5'."""
+    slug = re.sub(r"[^a-z0-9]+", "-", str(title or "anime").lower()).strip("-")
+    slug = (slug[:28] or "anime").strip("-")
+    s = re.sub(r"[^0-9]", "", str(season or "1")) or "1"
+    e = re.sub(r"[^0-9.]", "", str(episode or "1")) or "1"
+    return f"{slug}:{s}:{e}"
+
+
+def episode_caption(*, title: str, season: str | int, episode: str | int,
+                    quality: str, audio: str = "Japanese", size: str = "—",
+                    synopsis: str = "", genres: list[str] | None = None,
+                    score: float | int | None = None, year: str | int | None = None,
+                    status: str | None = None, brand: str | None = None,
+                    style: str | None = None) -> str:
+    """Build the episode caption (classic HTML, fits the 1024-char caption limit).
+
+    Never cuts through an HTML tag: the synopsis is shortened until it fits.
+    """
+    title = escape(truncate(title or "Unknown", 140))
+    brand = escape(brand or BRAND_NAME or "Auto Anime Bot")
+    syn = strip_html(synopsis or "")
+    genres_txt = ", ".join(genres[:4]) if genres else ""
+    tag_line = " • ".join(x for x in (
+        f"⭐ {float(score) / 10:.1f}" if score else None,
+        str(year) if year else None,
+        genres_txt or None,
+    ) if x)
+    LIMIT = 1024
+
+    if style == "classic":
+        head = (
+            f"<b>{title}</b>\n"
+            f"{SMALL_DIVIDER}\n"
+            f"➥ Season: <code>{escape(season)}</code>\n"
+            f"➤ Episode: <code>{escape(episode)}</code>\n"
+            f"➥ Quality: <code>{escape(quality)}</code>\n"
+            f"{SMALL_DIVIDER}\n"
+        )
+        if not syn or len(head) >= LIMIT - 4:
+            return head[:LIMIT]
+        room = max(10, LIMIT - len(head) - 2)
+        cap = head + f"“{escape(truncate(syn, room))}”"
+        while len(cap) > LIMIT and room > 10:
+            room -= 10
+            cap = head + f"“{escape(truncate(syn, room))}”"
+        return cap if len(cap) <= LIMIT else head
+
+    # ---- default "variant" layout -----------------------------------------
+    head = (
+        f"<b>✦ {title} ✦</b>\n"
+        f"{DIVIDER}\n"
+        f"➥ <b>Season</b>  : <code>{escape(season)}</code>\n"
+        f"➤ <b>Episode</b> : <code>{escape(episode)}</code>\n"
+        f"➥ <b>Quality</b> : <code>{escape(quality)}</code>\n"
+        f"➤ <b>Audio</b>   : <code>{escape(audio)}</code>\n"
+        f"➥ <b>Size</b>    : <code>{escape(size)}</code>\n"
+        f"{DIVIDER}\n"
+    )
+    tail = f"\n<b>✦ {brand} ✦</b>"
+    if tag_line:
+        tail = f"\n<i>{escape(truncate(tag_line, 90))}</i>" + tail
+
+    def build(limit: int) -> str:
+        if syn and limit > 5:
+            quote = f"<blockquote>“{escape(truncate(syn, limit))}”</blockquote>"
+        else:
+            quote = "<blockquote>“New episode is live. Enjoy watching!”</blockquote>"
+        return head + quote + tail
+
+    room = max(20, LIMIT - len(head) - len(tail) - 32)
+    cap = build(room)
+    while len(cap) > LIMIT and room > 15:
+        room -= 15
+        cap = build(room)
+    if len(cap) > LIMIT:
+        cap = head + tail
+    return cap[:LIMIT] if len(cap) <= LIMIT else (head + tail)[:LIMIT]
+
+
+def episode_card_buttons(ep_key: str, available: list[int],
+                         channel_url: str | None = None,
+                         support_url: str | None = None):
+    """Buttons for the posted episode card.
+
+    available = indices into config.QUALITIES that have a stored file.
+    Pressing a quality button sends that file to the user's private chat.
+    """
+    from config import QUALITIES
+    from autoanime.services.encoder import get_profile
+
+    rows, current = [], []
+    for idx in available:
+        if idx >= len(QUALITIES):
+            continue
+        key = QUALITIES[idx]
+        prof = get_profile(key)
+        label = f"📥 {prof.label}"
+        current.append(btn(label, f"get:{ep_key}:{idx}", style=SUCCESS, raw=True))
+        if len(current) == 2:
+            rows.append(current)
+            current = []
+    if current:
+        rows.append(current)
+
+    links = []
+    if channel_url:
+        links.append(btn("📢 Channel", url=channel_url, raw=True))
+    if support_url:
+        links.append(btn("💬 Support", url=support_url, raw=True))
+    if links:
+        rows.append(links)
+    return kb(*rows)
+
+
+def quality_picker_buttons(token: str, idx: int, episode: str):
+    """Quality menu shown before a download starts."""
+    from config import QUALITIES
+    from autoanime.services.encoder import get_profile
+
+    rows, current = [], []
+    for qi, key in enumerate(QUALITIES):
+        prof = get_profile(key)
+        current.append(btn(f"🎬 {prof.label}", f"adl:{token}:{idx}:{episode}:{qi}",
+                           style=SUCCESS, raw=True))
+        if len(current) == 2:
+            rows.append(current)
+            current = []
+    if current:
+        rows.append(current)
+    rows.append([
+        btn("📦 All 5 Qualities", f"ada:{token}:{idx}:{episode}", style=PRIMARY, raw=True),
+    ])
+    rows.append([
+        btn("◀ Episodes", f"ae:{token}:{idx}:1", style=DANGER),
+        btn("🏠 Home", "home", style=PRIMARY),
+    ])
+    return kb(*rows)
+
+
+def _ep_number(ep) -> str:
+    if isinstance(ep, dict):
+        return str(ep.get("number", "1"))
+    return str(getattr(ep, "number", ep))
+
+
+def episode_list_buttons(token: str, idx: int, episodes: list, page: int = 1,
+                         per_page: int = 10):
+    """Paginated episode buttons. Callback: aq:{token}:{idx}:{episode}."""
+    total_pages = max(1, (len(episodes) + per_page - 1) // per_page)
+    page = max(1, min(page, total_pages))
+    start = (page - 1) * per_page
+    chunk = episodes[start:start + per_page]
+    rows, current = [], []
+    for ep in chunk:
+        num = _ep_number(ep)
+        current.append(btn(f"E{num}", f"aq:{token}:{idx}:{num}", style=PRIMARY, raw=True))
+        if len(current) == 5:
+            rows.append(current)
+            current = []
+    if current:
+        rows.append(current)
+
+    nav = []
+    if page > 1:
+        nav.append(btn("◀ Prev", f"ae:{token}:{idx}:{page - 1}", style=PRIMARY))
+    nav.append(btn(f"• {page}/{total_pages} •", "noop", style=DEFAULT))
+    if page < total_pages:
+        nav.append(btn("Next ▶", f"ae:{token}:{idx}:{page + 1}", style=PRIMARY))
+    rows.append(nav)
+    rows.append([
+        btn("🎬 Latest", f"aq:{token}:{idx}:{_ep_number(chunk[-1]) if chunk else '1'}",
+            style=SUCCESS),
+        btn("◀ Results", f"as:{token}:1", style=DANGER),
+    ])
+    return kb(*rows)
+
+
+def search_result_buttons(token: str, results: list, page: int = 1, per_page: int = 6):
+    """Anime search results. Callback: ap:{token}:{idx}."""
+    total_pages = max(1, (len(results) + per_page - 1) // per_page)
+    page = max(1, min(page, total_pages))
+    start = (page - 1) * per_page
+    rows = []
+    for i, r in enumerate(results[start:start + per_page], start + 1):
+        title = r.title if hasattr(r, "title") else r.get("title", "?")
+        rows.append([btn(f"{i}. {title}"[:54], f"ap:{token}:{i - 1}", style=PRIMARY, raw=True)])
+    nav = []
+    if page > 1:
+        nav.append(btn("◀ Prev", f"as:{token}:{page - 1}", style=PRIMARY))
+    nav.append(btn(f"• {page}/{total_pages} •", "noop", style=DEFAULT))
+    if page < total_pages:
+        nav.append(btn("Next ▶", f"as:{token}:{page + 1}", style=PRIMARY))
+    rows.append(nav)
+    rows.append([btn("🏠 Home", "home", style=DANGER)])
+    return kb(*rows)

@@ -1,0 +1,23 @@
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    DEBIAN_FRONTEND=noninteractive
+
+# ffmpeg (encoding/thumbnails), aria2 (torrent/RSS downloads), fonts for posters
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ffmpeg aria2 fonts-dejavu-core ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+COPY . .
+RUN mkdir -p data data/downloads fonts Templates/fonts
+
+# optional: N_m3u8DL-RE binary (streamdl falls back to ffmpeg when absent)
+# RUN python scripts/fetch_binary.py
+
+EXPOSE 8080
+CMD ["python", "bot.py"]

@@ -1,0 +1,29 @@
+# Auto-Anime-Bot — Python dependencies
+# Telegram (rich UI): wzgram + richgram (Bot API 10.x rich messages, styled buttons)
+wzgram>=3.1.8
+richgram>=0.2.0
+
+# Configuration / async HTTP
+python-dotenv>=1.0.1
+httpx>=0.27.0
+aiohttp>=3.9.0
+aiofiles>=23.2.1
+
+# Scrapers (anime + manga)
+requests>=2.32.0
+cloudscraper>=1.2.71
+beautifulsoup4>=4.12.3
+lxml>=5.0.0
+loguru>=0.7.0
+curl_cffi>=0.7.0
+pycryptodome>=3.20.0
+natsort>=8.4.0
+
+# Poster engine / thumbnails
+Pillow>=10.0.0
+
+# Ongoing tracker (RSS feeds)
+feedparser>=6.0.11
+
+# Optional ffmpeg fallback when the system has no ffmpeg
+imageio-ffmpeg>=0.4.9
