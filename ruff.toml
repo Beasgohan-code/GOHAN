@@ -1,0 +1,29 @@
+line-length = 140
+target-version = "py312"
+
+extend-exclude = [
+    "_refs",
+    ".venv",
+    "cantarella",
+    "fonts",
+    "Templates",
+    "data",
+    "samples",
+    "sources/scrapers",
+    "arena_*",
+]
+
+[lint]
+select = ["E", "F", "W"]
+ignore = [
+    "E402",  # imports after env setup (scripts/selfcheck.py, e2e_test.py)
+    "E501",  # long lines in legacy code
+    "E701",  # multiple statements on one line in legacy code
+    "E702",
+    "E722",  # bare except in legacy code
+    "E731",  # lambda assignment
+    "E741",  # ambiguous variable names in legacy code
+    "F401",  # unused imports in legacy code
+    "F811",  # redefinition in legacy code
+    "F841",  # unused locals in legacy code
+]

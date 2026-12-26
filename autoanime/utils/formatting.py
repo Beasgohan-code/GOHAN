@@ -40,8 +40,29 @@ def progress_bar(percent: float | int | None, width: int = 14) -> str:
         pct = max(0.0, min(100.0, float(percent or 0)))
     except (ValueError, TypeError):
         pct = 0.0
+    filled_ch, empty_ch = "▰", "▱"
+    # PROGRESS_BAR env (AutoAnimeBot): "filled,empty" e.g. "█,░" or a template
+    # containing {bar} plus optional prefix/suffix.
+    try:
+        import config  # local import: config may not exist in tiny tools
+        tpl = str(getattr(config, "PROGRESS_BAR", "") or "").strip()
+        if tpl:
+            core = tpl
+            if "{bar}" in core:
+                tail = core.split("{bar}", 1)[1].strip().strip("{}").strip()
+                core = tail[:2] if len(tail) >= 2 else ""
+            if not core:
+                a, b = filled_ch, empty_ch
+            elif "," in core:
+                a, b = core.split(",", 1)
+            else:
+                a, b = core[0], core[1]
+            if a and b:
+                filled_ch, empty_ch = a, b
+    except Exception:
+        pass
     filled = int(round(width * pct / 100.0))
-    return "▰" * filled + "▱" * (width - filled)
+    return filled_ch * filled + empty_ch * (width - filled)
 
 
 def sanitize_filename(name: str, limit: int = 120) -> str:

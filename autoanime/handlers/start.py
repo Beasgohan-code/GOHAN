@@ -11,8 +11,10 @@ from autoanime import db as db_module
 from autoanime.handlers.common import gate, upsert_user
 from autoanime.handlers.state import START_TIME
 from autoanime.services import anime_search
+from autoanime.services.downloader import copy_stored_file
 from autoanime.services.manga import list_manga_sources
 from autoanime.ui import cards
+from autoanime.ui.templates import decode_deeplink
 from autoanime.ui.keys import btn, kb, PRIMARY, SUCCESS, DANGER
 from autoanime.ui.send import answer_cb, send_card, edit_card
 db = db_module.db
@@ -39,6 +41,7 @@ HELP_COMMANDS = [
     ("stats", "Bot statistics (admin)"),
     ("broadcast", "Send a message to all users (owner)"),
     ("addadmin / rmadmin", "Add or remove an admin (owner)"),
+    ("add_admin / rm_admin", "Aliases for addadmin / rmadmin (owner)"),
     ("ban / unban", "Block or unblock a user (admin)"),
     ("autodel <secs>", "Auto-delete the PM card after N seconds"),
     ("ping", "Check bot latency"),
@@ -59,9 +62,39 @@ async def _home_stats() -> dict:
     }
 
 
+async def deliver_deeplink(client, chat_id: int, payload: str) -> tuple[bool, str] | None:
+    """Handle /start dl_<token> deep links (AniwatchTvdl channel buttons).
+
+    Returns None when the payload is not a file link, else (ok, message).
+    """
+    payload = (payload or "").strip()
+    if not payload.startswith("dl_"):
+        return None
+    decoded = decode_deeplink(payload[3:])
+    if not decoded:
+        return False, "This file link is not valid."
+    ep_key, qkey = decoded
+    rec = await db.get_file(ep_key, qkey)
+    if not rec:
+        return False, "This file is not available anymore."
+    try:
+        await copy_stored_file(client, chat_id, rec)
+        return True, "File sent — check the message above."
+    except Exception:  # noqa: BLE001
+        return False, "Could not send the file. Start the bot in private chat first."
+
+
 async def start_cmd(client, message) -> None:
     if not await gate(client, message):
         return
+    parts = (message.text or "").split(None, 1)
+    if len(parts) > 1 and parts[1].strip().startswith("dl_"):
+        res = await deliver_deeplink(client, message.chat.id, parts[1].strip())
+        if res is not None:
+            ok, msg = res
+            await send_card(client, message.chat.id,
+                            cards.simple_card("📥 File link" if ok else "⚠️ File link", msg),
+                            reply_to=message.id)
     user = message.from_user
     stats = await _home_stats()
     html = cards.home_card(config.BOT_NAME, user.first_name or "friend", stats)

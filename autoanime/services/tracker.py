@@ -112,7 +112,8 @@ class OngoingTracker:
         from datetime import datetime, timezone
         self.last_check = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         queued = 0
-        for feed_url in config.RSS_FEEDS:
+        feeds = list(config.RSS_FEEDS) + list(getattr(config, "RSS_FEEDS_EXTRA", []) or [])
+        for feed_url in feeds:
             try:
                 items = await asyncio.to_thread(_parse_feed, feed_url)
             except Exception as exc:  # noqa: BLE001

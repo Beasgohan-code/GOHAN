@@ -97,16 +97,52 @@ def episode_caption(*, title: str, season: str | int, episode: str | int,
     return cap[:LIMIT] if len(cap) <= LIMIT else (head + tail)[:LIMIT]
 
 
+def encode_deeplink(ep_key: str, qkey: str | int) -> str:
+    """Token for a t.me/<bot>?start=dl_<token> deep link (AniwatchTvdl style)."""
+    import base64
+    raw = f"{ep_key}|{qkey}".encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def decode_deeplink(token: str) -> tuple[str, str] | None:
+    """Inverse of encode_deeplink; returns (ep_key, qkey) or None."""
+    import base64
+    try:
+        pad = "=" * (-len(token) % 4)
+        raw = base64.urlsafe_b64decode(token + pad).decode("utf-8")
+        ep_key, _, qkey = raw.rpartition("|")
+        if not ep_key or not qkey:
+            return None
+        return ep_key, qkey
+    except Exception:
+        return None
+
+
 def episode_card_buttons(ep_key: str, available: list[int],
                          channel_url: str | None = None,
-                         support_url: str | None = None):
+                         support_url: str | None = None, *, bot_username: str | None = None,
+                         for_channel: bool = False,
+                         extra: list[tuple[str, str]] | None = None,
+                         sample_url: str | None = None):
     """Buttons for the posted episode card.
 
     available = indices into config.QUALITIES that have a stored file.
-    Pressing a quality button sends that file to the user's private chat.
+    In private chat the buttons are callbacks (`get:<ep_key>:<idx>`).
+    In the channel they become t.me deep links when BOT_USERNAME is set,
+    so any user can pull the file without the bot storing their user id.
+    extra = [(label, db_quality_key)] for non-quality files (e.g. "og").
     """
     from config import QUALITIES
     from autoanime.services.encoder import get_profile
+
+    bot = (bot_username or "").lstrip("@")
+    use_links = bool(for_channel and bot)
+
+    def make_button(label: str, qkey: str | int):
+        if use_links:
+            token = encode_deeplink(ep_key, qkey)
+            return btn(label, url=f"https://t.me/{bot}?start=dl_{token}", style=SUCCESS, raw=True)
+        return btn(label, f"get:{ep_key}:{qkey}", style=SUCCESS, raw=True)
 
     rows, current = [], []
     for idx in available:
@@ -114,13 +150,20 @@ def episode_card_buttons(ep_key: str, available: list[int],
             continue
         key = QUALITIES[idx]
         prof = get_profile(key)
-        label = f"📥 {prof.label}"
-        current.append(btn(label, f"get:{ep_key}:{idx}", style=SUCCESS, raw=True))
+        current.append(make_button(f"📥 {prof.label}", idx))
+        if len(current) == 2:
+            rows.append(current)
+            current = []
+    for label, qkey in (extra or []):
+        current.append(make_button(label, qkey))
         if len(current) == 2:
             rows.append(current)
             current = []
     if current:
         rows.append(current)
+
+    if sample_url:
+        rows.append([btn("📺 Sample & Screenshots", url=sample_url, raw=True)])
 
     links = []
     if channel_url:

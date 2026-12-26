@@ -110,7 +110,7 @@ def embed_subtitles(video_path: str, vtt_urls: list,
                 cmd += ["-i", s]
             cmd += ["-map", "0"]
             for k in range(len(srt_files)):
-                cmd += [f"-map", str(k + 1)]
+                cmd += ["-map", str(k + 1)]
             cmd += ["-c", "copy",
                     "-c:s", "mov_text" if ext in (".mp4", ".m4v") else "srt"]
             for k in range(len(srt_files)):

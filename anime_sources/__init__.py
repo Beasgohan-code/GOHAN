@@ -160,7 +160,7 @@ def _cross_source_recover(url, progress_queue, name_hint=None):
             from anime_sources.base import cached_streams as _cs2
             for name in name_candidates:
                 words = [w for w in re.split(r"[^a-z0-9]+", name.lower()) if w]
-                for src in ("hianime", "animegg", "aniwave", "aniworld", "animeworldind", "zangetsu", "gogo"):
+                for src in ("hianime", "anikoto", "animesalt"):
                     try:
                         results = search_provider(src, name)
                     except Exception as _se:
@@ -224,7 +224,7 @@ def _cross_source_recover(url, progress_queue, name_hint=None):
         "cross-source recovery: '%s' ep=%s from %s", query, ep_num, u[:60])
     progress_queue.put({"status": f"🔁 ꜱᴏᴜʀᴄᴇ ꜰᴀɪʟᴇᴅ — ꜰɪɴᴅɪɴɢ '{query}' ᴏɴ ᴀɴᴏᴛʜᴇʀ ꜱᴏᴜʀᴄᴇ…"})
     from anime_sources.base import cached_streams as _cs
-    for src in ("hianime", "allanime", "animegg", "aniwave", "aniworld", "animeworldind", "zangetsu", "gogo"):
+    for src in ("hianime", "anikoto", "animesalt"):
         try:
             results = search_provider(src, query)
             if not results:
@@ -411,7 +411,7 @@ def download_provider_episode(url: str, download_path: Path, progress_queue,
         stream = resolved.streams[0]
         progress_queue.put({"status": f"ℹ️ {qual_str}ᴘ ɴᴏᴛ ᴀᴠᴀɪʟᴀʙʟᴇ — ᴜꜱɪɴɢ {stream.get('quality', 'auto')}"})
     if not stream:
-        progress_queue.put({"error": f"No stream available on this source."})
+        progress_queue.put({"error": "No stream available on this source."})
         return False
 
     save_name = f"{base_name}_{provider_id}"

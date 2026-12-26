@@ -2,14 +2,16 @@
 from sources.base.scraper import Scraper
 from bs4 import BeautifulSoup
 from loguru import logger
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urljoin
+import re
+
 
 class AsmHentaiWebs(Scraper):
     def __init__(self):
         super().__init__()
         self.url = "https://asmhentai.com"
         self.sf = "asmh"
-        self.headers = {"User-Agent": "Mozilla/5.0", "Referer": self.url + "/"}
+        self.headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36", "Referer": self.url + "/"}
 
     async def search(self, query: str = ""):
         try:
@@ -17,21 +19,44 @@ class AsmHentaiWebs(Scraper):
             if not html:
                 return []
             soup = BeautifulSoup(html, "lxml")
-            out = []
-            for a in soup.select(".preview_item a, .book_name a, a")[:40]:
+            out, seen = [], set()
+            for a in soup.select("a[href]"):
                 href = a.get("href") or ""
-                if "/g/" not in href and "/gallery/" not in href:
+                m = re.search(r"/g/(\d+)/?", href)
+                if not m:
                     continue
-                title = a.get_text(strip=True) or a.get("title") or href
+                gid = m.group(1)
+                if gid in seen:
+                    continue
+                img = a.find("img")
+                title = (a.get_text(" ", strip=True)
+                         or (img.get("alt") if img else "")
+                         or a.get("title") or "")
                 if len(title) < 2:
-                    continue
-                full = href if href.startswith("http") else self.url + href
-                out.append({"id": full.rstrip("/").split("/")[-1], "title": title[:120], "url": full, "src": self.sf})
-            seen, res = set(), []
-            for r in out:
-                if r["url"] not in seen:
-                    seen.add(r["url"]); res.append(r)
-            return res[:20]
+                    title = f"AsmHentai #{gid}"
+                seen.add(gid)
+                cover = None
+                if img and (img.get("data-src") or img.get("src")):
+                    cover = urljoin(self.url, img.get("data-src") or img.get("src"))
+                out.append({
+                    "id": gid,
+                    "title": title[:120],
+                    "url": f"{self.url}/g/{gid}/",
+                    "poster": cover,
+                    "src": self.sf,
+                })
+                if len(out) >= 20:
+                    break
+            if not out:
+                # some layouts only expose ids in the gallery links
+                for gid in list(dict.fromkeys(re.findall(r"/g/(\d+)/", html)))[:20]:
+                    out.append({
+                        "id": gid,
+                        "title": f"AsmHentai #{gid}",
+                        "url": f"{self.url}/g/{gid}/",
+                        "src": self.sf,
+                    })
+            return out
         except Exception as e:
             logger.error(f"[asmh] search: {e}")
             return []
@@ -43,11 +68,20 @@ class AsmHentaiWebs(Scraper):
             if not html:
                 return None
             soup = BeautifulSoup(html, "lxml")
-            title_el = soup.select_one("h1, .book_name, .title")
-            title = title_el.get_text(strip=True) if title_el else str(manga_id)
+            title_el = soup.select_one("h1, h2.title, .book_name, .title")
+            title = title_el.get_text(" ", strip=True) if title_el else str(manga_id)
+            cover = None
+            m = re.search(r"https?://images\.asmhentai\.com/[^\"'\s]+cover\.jpg", html)
+            if m:
+                cover = m.group(0)
             return {
-                "id": str(manga_id), "title": title, "url": url, "src": self.sf,
-                "chapters": [{"title": title, "url": url, "num": "1"}],
+                "id": str(manga_id),
+                "title": title,
+                "url": url,
+                "cover": cover,
+                "poster": cover,
+                "chapters": [{"id": "1", "title": title, "url": url, "num": "1"}],
+                "src": self.sf,
             }
         except Exception as e:
             logger.error(f"[asmh] get_manga: {e}")
@@ -58,13 +92,14 @@ class AsmHentaiWebs(Scraper):
             html = await self.get(chapter_url, headers=self.headers)
             if not html:
                 return []
-            soup = BeautifulSoup(html, "lxml")
-            pages = []
-            for img in soup.select(".full_image img, #page img, .lazy, img"):
-                src = img.get("data-src") or img.get("src")
-                if src and src.startswith("http"):
-                    pages.append(src)
-            return list(dict.fromkeys(pages))
+            # thumbnails: https://images.asmhentai.com/019/689347/1t.jpg -> full: .../1.jpg
+            pairs = re.findall(r"(https?://images\.asmhentai\.com/\d+/\d+/)(\d+)t\.(jpg|jpeg|png|webp)", html)
+            if not pairs:
+                return []
+            base = pairs[0][0]
+            last = max(int(p[1]) for p in pairs)
+            ext = pairs[0][2]
+            return [f"{base}{i}.{ext}" for i in range(1, last + 1)]
         except Exception as e:
             logger.error(f"[asmh] get_chapter: {e}")
             return []

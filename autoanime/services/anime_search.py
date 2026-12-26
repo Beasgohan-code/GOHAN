@@ -11,10 +11,11 @@ from anime_sources.base import SOURCE_NAMES, get_provider
 
 log = logging.getLogger("autoanime.anime")
 
-# Live, in-process providers shipped in anime_sources (AnimeDL engine).
+# Live, in-process providers that passed the pass-2 health check
+# (search -> episodes -> resolve streams). Other providers stay on disk in
+# anime_sources/ but are disabled until they serve streams again.
 ANIME_SOURCES = [
-    "hianime", "allanime", "animegg", "aniwave", "aniworld",
-    "animeworldind", "zangetsu", "gogo", "tokyoinsider", "animepahe",
+    "hianime", "anikoto", "animesalt",
 ]
 
 
@@ -22,10 +23,9 @@ def available_anime_sources() -> list[tuple[str, str]]:
     out = []
     for sid in ANIME_SOURCES:
         name = SOURCE_NAMES.get(sid, sid.title())
-        out.append((sid, name.replace("🌀 ", "").replace("🎬 ", "").replace("🌐 ", "")
-                    .replace("📺 ", "").replace("⚡ ", "").replace("🌌 ", "")
-                    .replace("🍉 ", "").replace("🐾 ", "").replace("🌊 ", "")
-                    .replace("🌍 ", "").replace("🇮🇳 ", "").replace("🥚 ", "")))
+        if " " in name and not name.split(" ", 1)[0].isascii():
+            name = name.split(" ", 1)[1]
+        out.append((sid, name))
     if config.ANIMEDL_CONSUMET_URL:
         out.append(("consumet", "Consumet"))
     if config.ANIMEDL_ANIWATCH_URL:

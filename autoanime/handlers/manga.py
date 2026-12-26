@@ -13,7 +13,7 @@ from autoanime.handlers.state import MANGA_CACHE, new_token, prune
 from autoanime.services import anime_search, manga as manga_service
 from autoanime.services.jobs import Job, manager
 from autoanime.ui import cards
-from autoanime.ui.keys import btn, kb, PRIMARY, SUCCESS, DANGER
+from autoanime.ui.keys import btn, kb, PRIMARY, SUCCESS, DANGER, DEFAULT
 from autoanime.ui.send import LivePanel, answer_cb, edit_card, send_card
 from autoanime.ui.templates import DIVIDER
 from autoanime.utils.formatting import escape, truncate

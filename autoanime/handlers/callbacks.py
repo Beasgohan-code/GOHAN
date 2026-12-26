@@ -48,7 +48,7 @@ async def _get_file(client, cb, data: str) -> None:
     try:
         rest = data.split(":", 1)[1]
         ep_key, qidx_s = rest.rsplit(":", 1)
-        qidx = int(qidx_s)
+        qidx = int(qidx_s) if qidx_s.isdigit() else qidx_s  # "og" = original file
     except Exception:
         await answer_cb(cb, "Bad file button.", alert=True)
         return

@@ -306,6 +306,12 @@ def get_provider(provider_id: str) -> BaseProvider:
     if provider_id == "animepahe":
         from anime_sources.animepahe import AnimePaheSource
         return AnimePaheSource()
+    if provider_id == "anikoto":
+        from anime_sources.megaplay import AnikotoProvider
+        return AnikotoProvider()
+    if provider_id == "animesalt":
+        from anime_sources.megaplay import AnimeSaltProvider
+        return AnimeSaltProvider()
     if provider_id == "aniwave":
         from anime_sources.kaiwave import KaiWaveSource
         return KaiWaveSource()
@@ -326,7 +332,7 @@ def get_provider(provider_id: str) -> BaseProvider:
 
 # Sources available in the /manage source cycle (order matters).
 # Legacy sources ("animetsu", "aniwatch") are handled by the original scrapers.
-SOURCE_CYCLE = ["hianime", "allanime", "animegg", "aniwave", "aniworld", "animeworldind", "zangetsu", "gogo", "tokyoinsider", "animepahe", "animetsu", "aniwatch"]
+SOURCE_CYCLE = ["hianime", "anikoto", "animesalt", "allanime", "animegg", "aniwave", "aniworld", "animeworldind", "zangetsu", "gogo", "tokyoinsider", "animepahe", "animetsu", "aniwatch"]
 
 SOURCE_NAMES = {
     "zangetsu": "🌀 Zangetsu",
@@ -334,6 +340,8 @@ SOURCE_NAMES = {
     "animetsu": "🌐 Animetsu",
     "aniwatch": "📺 AniWatch",
     "hianime": "⚡ Hianime",
+    "anikoto": "🟣 Anikoto",
+    "animesalt": "🔴 AnimeSalt",
     "allanime": "🌌 AllAnime",
     "gogo": "🍉 GogoAnime",
     "animepahe": "🐾 AnimePahe",
@@ -357,7 +365,8 @@ def is_provider_url(url: str) -> bool:
     u = (url or "").lower()
     return (
         u.startswith(("allanime://", "animepahe://", "consumet://", "aniwatchapi://", "zangetsu://",
-                      "aniwave://", "animegg://", "aniworld://", "animeworldind://"))
+                      "aniwave://", "animegg://", "aniworld://", "animeworldind://",
+                      "anikoto://", "animesalt://"))
         or "hianime" in u
         or "aniwatchtv" in u
         or "zangetsu" in u
@@ -399,6 +408,10 @@ def next_episode_url(url: str):
 
 def provider_id_for_url(url: str) -> str:
     u = (url or "").lower()
+    if u.startswith("anikoto://"):
+        return "anikoto"
+    if u.startswith("animesalt://"):
+        return "animesalt"
     if u.startswith("aniwave://"):
         return "aniwave"
     if u.startswith("aniworld://"):

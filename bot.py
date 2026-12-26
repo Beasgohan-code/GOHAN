@@ -68,6 +68,14 @@ def _start_health_server(port: int) -> None:
 
 
 async def amain() -> None:
+    if config.TEST_MODE:
+        # TEST_MODE=1: run the mock end-to-end test instead of polling Telegram
+        import subprocess
+        print("TEST_MODE=1 → running scripts/e2e_test.py with the mock Telegram client")
+        raise SystemExit(subprocess.run(
+            [sys.executable, str(config.BASE_DIR / "scripts" / "e2e_test.py")]
+        ).returncode)
+
     missing = config.missing_required()
     if missing:
         print("=" * 64)
@@ -87,6 +95,7 @@ async def amain() -> None:
     from autoanime import db as db_module
     from autoanime.handlers import register
     from autoanime.services.jobs import manager
+    from autoanime.services.scheduler import scheduler
     from autoanime.services.tracker import tracker
     import dataset
 
@@ -114,6 +123,7 @@ async def amain() -> None:
     register(app)
     manager.attach(app)
     tracker.attach(app)
+    scheduler.attach(app)
 
     await app.start()
     me = await app.get_me()
@@ -130,9 +140,11 @@ async def amain() -> None:
 
     manager.start()
     tracker.start()
+    scheduler.start()
     try:
         await idle()
     finally:
+        await scheduler.stop()
         await tracker.stop()
         await manager.stop()
         try:

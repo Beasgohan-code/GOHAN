@@ -92,6 +92,26 @@ class MadaraBase(Scraper):
                     "url": full,
                     "num": num.group(1) if num else text,
                 })
+            if not chapters:
+                # newer Madara themes drop the <li> wrapper — match the
+                # chapter anchors directly (mangadass, mangadistrict, ...)
+                seen_ch = set()
+                for a in soup.select("a[href]"):
+                    href = a.get("href") or ""
+                    if "chapter" not in href.lower():
+                        continue
+                    text = a.get_text(" ", strip=True) or href.rstrip("/").split("/")[-1]
+                    full = href if href.startswith("http") else self.url + href
+                    if full in seen_ch:
+                        continue
+                    seen_ch.add(full)
+                    num = re.search(r"([\d.]+)", text) or re.search(r"chapter[-_/]?([\d.]+)", href, re.I)
+                    chapters.append({
+                        "id": full.rstrip("/").split("/")[-1],
+                        "title": text,
+                        "url": full,
+                        "num": num.group(1) if num else text,
+                    })
             # status / genres / description
             status = ""
             st = soup.select_one(".post-status .summary-content, .status, .manga-status, .post-content_item")
@@ -135,11 +155,25 @@ class MadaraBase(Scraper):
             soup = BeautifulSoup(html, "lxml")
             pages = []
             for img in soup.select(
-                ".reading-content img, .page-break img, #images img, .rdminimal img, #readerarea img"
+                ".reading-content img, .page-break img, #images img, .rdminimal img, #readerarea img, .entry-content img"
             ):
-                src = img.get("data-src") or img.get("data-lazy-src") or img.get("src")
-                if src and src.startswith("http") and not src.endswith(".gif"):
+                src = img.get("data-src") or img.get("data-lazy-src") or img.get("src") or ""
+                src = src.strip()
+                if src.startswith("//"):
+                    src = "https:" + src
+                elif src.startswith("/"):
+                    src = self.url + src
+                if src.startswith("http") and not src.endswith(".gif") and src not in pages:
                     pages.append(src)
+            if not pages:
+                # custom readers (mangadass: <img class="p1" src=".../chapters/...">)
+                for img in soup.select("img"):
+                    cls = " ".join(img.get("class") or [])
+                    src = (img.get("data-src") or img.get("data-lazy-src") or img.get("src") or "").strip()
+                    if not src.startswith("http"):
+                        continue
+                    if (re.match(r"p\d+$", cls) or re.search(r"/(chapters|chapter)/", src)) and src not in pages:
+                        pages.append(src)
             seen, out = set(), []
             for p in pages:
                 if p not in seen:

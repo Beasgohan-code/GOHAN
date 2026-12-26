@@ -14,7 +14,7 @@ from richgram import (
 
 from config import BOT_NAME, VERSION, MAIN_CHANNEL_URL, SUPPORT_URL, QUALITIES
 from autoanime.utils.formatting import escape, progress_bar, truncate, human_size
-from autoanime.ui.keys import btn, kb, PRIMARY, SUCCESS, DANGER, LINK
+from autoanime.ui.keys import btn, kb, PRIMARY, SUCCESS, DANGER, DEFAULT, LINK
 from autoanime.ui.templates import DIVIDER, SMALL_DIVIDER
 
 

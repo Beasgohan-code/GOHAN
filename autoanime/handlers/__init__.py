@@ -37,6 +37,9 @@ def _command_map():
         "broadcast": admin.broadcast_cmd,
         "addadmin": admin.addadmin_cmd,
         "rmadmin": admin.rmadmin_cmd,
+        "add_admin": admin.addadmin_cmd,      # AniwatchTvdl alias
+        "rm_admin": admin.rmadmin_cmd,          # AniwatchTvdl alias
+        "getlog": admin.getlog_cmd,             # AutoAnimeBot admin panel
         "ban": admin.ban_cmd,
         "unban": admin.unban_cmd,
         "autodel": admin.autodel_cmd,

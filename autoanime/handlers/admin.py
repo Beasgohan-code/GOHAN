@@ -36,12 +36,22 @@ async def _manage_card():
     track_all = s.get("track_all", "1" if config.TRACK_ALL else "0")
     auto_delete = s.get("auto_delete", str(config.AUTO_DELETE_SECS))
     default_q = s.get("default_quality", config.DEFAULT_QUALITY)
+    def _flag(key: str, attr: str) -> str:
+        val = s.get(key)
+        if val is None:
+            val = "1" if getattr(config, attr) else "0"
+        return "✅ ON" if val == "1" else "❌ OFF"
+
     pairs = [
         ("🚀 Auto upload (tracker)", "✅ ON" if auto_upload == "1" else "❌ OFF"),
         ("📡 Track all feed items", "✅ ON" if track_all == "1" else "❌ OFF"),
         ("🗑️ Auto-delete PM card", f"{auto_delete}s" if str(auto_delete) != "0" else "OFF"),
         ("🎚️ Default quality", escape(default_q)),
         ("📤 Button upload", "✅ ON" if config.BUTTON_UPLOAD else "❌ OFF"),
+        ("🧩 Encode", _flag("encode", "ENCODE_ENABLED")),
+        ("📁 Original upload (OG)", _flag("og_upload", "OG_UPLOAD")),
+        ("📺 Samples & screenshots", _flag("ss_upload", "SS_UPLOAD")),
+        ("📝 Log on main channel", _flag("log_on_main", "LOG_ON_MAIN")),
         ("🎞️ Qualities", escape(", ".join(config.QUALITIES))),
         ("📢 Main channel", str(config.MAIN_CHANNEL or "—")),
         ("🗂️ Backup channel", str(config.BACKUP_CHANNEL or "—")),
@@ -57,9 +67,24 @@ def _manage_buttons():
          btn("📡 Track All", "adm:toggle:track_all", style=PRIMARY)],
         [btn("🗑️ Auto-Delete", "adm:cycle:auto_delete", style=PRIMARY),
          btn("🎚️ Quality", "adm:cycle:default_quality", style=PRIMARY)],
+        [btn("🧩 Encode", "adm:toggle:encode", style=PRIMARY),
+         btn("📁 OG Upload", "adm:toggle:og_upload", style=PRIMARY)],
+        [btn("📺 Samples", "adm:toggle:ss_upload", style=PRIMARY),
+         btn("📝 Log on main", "adm:toggle:log_on_main", style=PRIMARY)],
         [btn("🔄 Check feeds now", "adm:trackcheck", style=SUCCESS, raw=True),
+         btn("🧾 Logs", "adm:logs", style=PRIMARY),
          btn("🏠 Home", "home", style=DANGER)],
     )
+
+
+_TOGGLE_FLAGS = {
+    "auto_upload": "TRACKER_ENABLED",
+    "track_all": "TRACK_ALL",
+    "encode": "ENCODE_ENABLED",
+    "og_upload": "OG_UPLOAD",
+    "ss_upload": "SS_UPLOAD",
+    "log_on_main": "LOG_ON_MAIN",
+}
 
 
 async def _require_admin(client, message) -> bool:
@@ -86,11 +111,16 @@ async def cb_admin(client, cb, action: str, key: str = "") -> None:
         await answer_cb(cb, "Admins only.", alert=True)
         return
 
-    if action == "toggle" and key in ("auto_upload", "track_all"):
-        current = await db.get_setting(key, "1" if (config.TRACKER_ENABLED if key == "auto_upload" else config.TRACK_ALL) else "0")
+    if action == "toggle" and key in _TOGGLE_FLAGS:
+        attr = _TOGGLE_FLAGS[key]
+        current = await db.get_setting(key, "1" if getattr(config, attr, False) else "0")
         new = "0" if current == "1" else "1"
         await db.set_setting(key, new)
+        setattr(config, attr, new == "1")  # apply immediately (no restart)
         await answer_cb(cb, f"{key.replace('_', ' ').title()}: {'ON' if new == '1' else 'OFF'}")
+    elif action == "logs":
+        await answer_cb(cb, "Logs are in LOG_CHANNEL (see /stats).")
+        return
     elif action == "cycle" and key == "auto_delete":
         current = await db.get_setting("auto_delete", str(config.AUTO_DELETE_SECS))
         cycle = ["0", "30", "60", "300", "600"]
@@ -321,6 +351,24 @@ async def unban_cmd(client, message) -> None:
         await db.set_banned(uid, False)
     await send_card(client, message.chat.id,
                     cards.simple_card("✅ Unbanned", f"Unbanned: <code>{', '.join(map(str, ids))}</code>"))
+
+
+async def getlog_cmd(client, message) -> None:
+    """Show recent job/queue status (AutoAnimeBot admin log helper)."""
+    if not await _require_admin(client, message):
+        return
+    rows = [
+        ("📋 Queue / active", str(manager.queue_size())),
+        ("✅ Jobs done", str(manager.stats["done"])),
+        ("❌ Jobs failed", str(manager.stats["failed"])),
+        ("📝 Log channel", str(config.LOG_CHANNEL or "—")),
+        ("📢 Main channel", str(config.MAIN_CHANNEL or "—")),
+        ("📡 Last tracker poll", escape(tracker.last_check)),
+    ]
+    await send_card(client, message.chat.id, cards.stats_card(rows),
+                    kb([btn("⚙️ Manage", "adm:noop:x", style=PRIMARY),
+                        btn("🏠 Home", "home", style=PRIMARY)]),
+                    reply_to=message.id)
 
 
 async def restart_cmd(client, message) -> None:

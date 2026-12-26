@@ -316,7 +316,13 @@ class JobManager:
 
         # ---- 1. encode every requested quality -----------------------------
         encoded: list[dict] = []
-        for i, prof in enumerate(profiles, 1):
+        if not config.ENCODE_ENABLED:
+            # ENCODE=False (AutoAnimeBot): upload the source file as-is
+            prof0 = get_profile(config.DEFAULT_QUALITY)
+            encoded.append({"profile": prof0, "path": source_file,
+                            "size": Path(source_file).stat().st_size, "ok": True})
+            profiles = [prof0]
+        for i, prof in enumerate(profiles if config.ENCODE_ENABLED else [], 1):
             out = workdir / f"{sanitize_filename(f'{job.title} S{job.season}E{job.episode} {prof.label}')}.{prof.ext}"
             enc_q: "queue.Queue" = queue.Queue()
             enc_state = {"percent": 0.0, "speed": "—"}
@@ -411,14 +417,52 @@ class JobManager:
             available_indices.append(idx)
             file_rows.append({"label": prof.label, "ok": True, "size": e["size"]})
 
+        # ---- 3b. original (OG_UPLOAD, AutoAnimeBot) ----------------------------
+        extra_buttons: list[tuple[str, str]] = []
+        if config.OG_UPLOAD:
+            try:
+                og_path = Path(source_file)
+                og_caption = (
+                    f"<b>{escape(job.title)}</b> — S{escape(job.season)} E{escape(job.episode)} [Original]"
+                )[:1024]
+                og_res = await upload_media(
+                    client, store_chat, og_path, og_caption, as_document=True,
+                    disable_notification=(store_chat != job.chat_id),
+                )
+                og_msg = og_res["messages"][-1]
+                og_size = og_path.stat().st_size
+                await db.save_file(ep_key, "og", store_chat, og_msg.id, file_id_of(og_msg), og_size)
+                file_rows.append({"label": "Original", "ok": True, "size": og_size})
+                extra_buttons.append(("📁 Original", "og"))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("OG upload failed: %s", exc)
+
         if not available_indices:
             raise RuntimeError("Files were encoded but every upload failed")
 
         # ---- 4. final cards ---------------------------------------------------
         channel_url = config.MAIN_CHANNEL_URL
         support_url = config.SUPPORT_URL
-        buttons = episode_card_buttons(ep_key, available_indices, channel_url, support_url)
-        total_size = sum(e.get("size", 0) for e in good)
+        sample_url = None
+        if config.SS_UPLOAD and config.CLOUD_CHANNEL:
+            try:
+                from autoanime.services.extras import upload_sample_bundle
+                bundle = await upload_sample_bundle(
+                    client, config.CLOUD_CHANNEL, source_file, workdir, title=job.title,
+                )
+                sample_url = bundle.get("url")
+            except Exception as exc:  # noqa: BLE001
+                log.warning("sample bundle failed: %s", exc)
+        buttons = episode_card_buttons(ep_key, available_indices, channel_url, support_url,
+                                       extra=extra_buttons)
+        channel_buttons = episode_card_buttons(
+            ep_key, available_indices, channel_url, support_url,
+            bot_username=config.BOT_USERNAME, for_channel=True,
+            extra=extra_buttons, sample_url=sample_url,
+        )
+        total_size = sum(e.get("size", 0) for e in good) + sum(
+            f.get("size", 0) for f in file_rows if f.get("label") == "Original"
+        )
 
         pm_html = done_card(
             title=job.title, season=job.season, episode=job.episode,
@@ -437,22 +481,31 @@ class JobManager:
         if job.announce and config.MAIN_CHANNEL and int(config.MAIN_CHANNEL) != int(job.chat_id):
             try:
                 if thumb and Path(thumb).exists():
-                    await client.send_photo(config.MAIN_CHANNEL, thumb, caption=caption, reply_markup=buttons)
+                    await client.send_photo(config.MAIN_CHANNEL, thumb, caption=caption,
+                                            reply_markup=channel_buttons)
                 else:
-                    await client.send_message(config.MAIN_CHANNEL, caption, reply_markup=buttons)
+                    await client.send_message(config.MAIN_CHANNEL, caption,
+                                              reply_markup=channel_buttons)
             except Exception as exc:  # noqa: BLE001
                 log.warning("main channel post failed: %s", exc)
 
         await db.mark_uploaded(ep_key, job.title, job.season, job.episode, ",".join(p.key for p in profiles))
+        summary = " · ".join(
+            f"{f['label']}: {human_size(f.get('size'))}" for f in file_rows if f.get("ok")
+        )
+        log_html = (
+            f"<h3>✅ Uploaded</h3><p><b>{escape(job.title)}</b> — S{escape(job.season)} E{escape(job.episode)}</p>"
+            f"<blockquote>{escape(summary)}</blockquote>"
+        )
+        log_targets = []
         if config.LOG_CHANNEL and int(config.LOG_CHANNEL) not in (int(job.chat_id), int(store_chat or 0)):
-            summary = " · ".join(
-                f"{f['label']}: {human_size(f.get('size'))}" for f in file_rows if f.get("ok")
-            )
-            await send_card(
-                client, config.LOG_CHANNEL,
-                f"<h3>✅ Uploaded</h3><p><b>{escape(job.title)}</b> — S{escape(job.season)} E{escape(job.episode)}</p>"
-                f"<blockquote>{escape(summary)}</blockquote>",
-            )
+            log_targets.append(config.LOG_CHANNEL)
+        if config.LOG_ON_MAIN and config.MAIN_CHANNEL and int(config.MAIN_CHANNEL) not in (
+            int(job.chat_id), int(store_chat or 0), *[int(t) for t in log_targets]
+        ):
+            log_targets.append(config.MAIN_CHANNEL)
+        for target in log_targets:
+            await send_card(client, target, log_html)
 
         # ---- 5. auto delete in PM ---------------------------------------------
         try:
@@ -571,14 +624,14 @@ class JobManager:
 # ---------------------------------------------------------------------------
 # file-store callback
 # ---------------------------------------------------------------------------
-async def send_stored_quality(client, callback, ep_key: str, qidx: int):
+async def send_stored_quality(client, callback, ep_key: str, qidx: int | str):
     """Copy a stored quality file to the user's private chat."""
     rec = await db.get_file(ep_key, str(qidx))
     if not rec:
         return False, "This quality is not available anymore."
     try:
         await copy_stored_file(client, callback.from_user.id, rec)
-        return True, f"Sent — check your private chat."
+        return True, "Sent — check your private chat."
     except Exception as exc:  # noqa: BLE001
         log.warning("copy stored file failed: %s", exc)
         return False, "Could not send the file. Start the bot in private chat first."

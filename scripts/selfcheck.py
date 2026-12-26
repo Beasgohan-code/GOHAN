@@ -171,18 +171,24 @@ async def main() -> int:
     print("== sources ==")
     try:
         anime_sources = anime_search.available_anime_sources()
-        check("anime sources loaded", len(anime_sources) >= 8, str([s for s, _ in anime_sources]))
+        # pass 2: only health-checked providers are enabled (hianime/anikoto/animesalt)
+        check("anime sources loaded", len(anime_sources) >= 3, str([s for s, _ in anime_sources]))
         from anime_sources.base import get_provider
         p = get_provider("hianime")
         check("anime provider instantiate", p.id == "hianime")
+        for pid in ("anikoto", "animesalt"):
+            check(f"anime provider instantiate ({pid})", get_provider(pid).id == pid)
     except Exception as exc:  # noqa: BLE001
         check("anime sources loaded", False, str(exc))
     try:
         from autoanime.services import manga as manga_service
         mangas = manga_service.list_manga_sources(include_adult=True)
-        check("manga scrapers loaded", len(mangas) >= 60, f"{len(mangas)} sources")
-        sc = manga_service.get_scraper("comick")
-        check("manga scraper instantiate (comick)", sc is not None)
+        # pass 2: dead scrapers were removed; only live sources are registered
+        check("manga scrapers loaded", len(mangas) >= 12, f"{len(mangas)} sources: {', '.join(m['id'] for m in mangas)}")
+        for sid in ("manhuaplus", "mangadass", "hentaifox", "allporncomic"):
+            sc = manga_service.get_scraper(sid)
+            check(f"manga scraper instantiate ({sid})", sc is not None)
+        sc = manga_service.get_scraper("manhuaplus")
         # compat layer import
         import sources.compat as compat  # noqa: F401
         check("manga compat layer", True)

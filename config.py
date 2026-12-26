@@ -57,13 +57,13 @@ UPDATE_CHANNEL = _get("UPDATE_CHANNEL", MAIN_CHANNEL_URL)
 API_ID = _int("API_ID", 0)
 API_HASH = _get("API_HASH")
 BOT_TOKEN = _get("BOT_TOKEN")
-OWNER_ID = _int("OWNER_ID", 0)
+OWNER_ID = _int("OWNER_ID", 0) or _int("OWNER", 0)          # OWNER = AutoAnimeBot alias
 ADMINS = _ids("ADMINS") | ({OWNER_ID} if OWNER_ID else set())
 
 # ============================================================================
 # Channels
 # ============================================================================
-MAIN_CHANNEL = _int("MAIN_CHANNEL", 0)          # new episode cards are posted here
+MAIN_CHANNEL = _int("MAIN_CHANNEL", 0) or _int("TARGET_CHAT_ID", 0) or _int("CHANNEL_ID", 0)  # new episode cards
 LOG_CHANNEL = _int("LOG_CHANNEL", 0)            # process / encode logs
 BACKUP_CHANNEL = _int("BACKUP_CHANNEL", 0)      # button-upload file store
 CLOUD_CHANNEL = _int("CLOUD_CHANNEL", 0)        # samples + screenshots (optional)
@@ -113,7 +113,7 @@ EPISODE_CAPTION_STYLE = _get("EPISODE_CAPTION_STYLE", "variant")  # variant | cl
 # Ongoing tracker (new-episode auto upload)
 # ============================================================================
 TRACKER_ENABLED = _bool("TRACKER_ENABLED", True)
-TRACKER_INTERVAL = _int("TRACKER_INTERVAL", 300)         # seconds between RSS polls
+TRACKER_INTERVAL = _int("TRACKER_INTERVAL", 0) or _int("SET_INTERVAL", 300)  # seconds between polls
 RSS_FEEDS = [u.strip() for u in _get(
     "RSS_FEEDS", "https://subsplease.org/rss/?t="
 ).split(",") if u.strip()]
@@ -122,6 +122,36 @@ TRACK_TITLES = [t.strip().lower() for t in _get("TRACK_TITLES", "").split(",") i
 TRACK_QUALITIES = [q.strip() for q in _get("TRACK_QUALITIES", ",".join(QUALITIES)).split(",") if q.strip()]
 TRACK_SEASON = _int("TRACK_SEASON", 0)                   # 0 = detect from title
 SCHEDULE_IST_OFFSET = float(_get("SCHEDULE_IST_OFFSET", "5.5"))
+
+# ============================================================================
+# Reference-bot compatibility switches (AutoAnimeBot / AniwatchTvdl / Poster)
+# ============================================================================
+# Env names are the ones the reference bots use; defaults keep pass-1 behaviour.
+BOT_USERNAME = _get("BOT_USERNAME", "").lstrip("@")      # deep-link buttons
+ADMIN_URL = _get("ADMIN_URL", "")
+SESSION = _get("SESSION", "")                            # user session string (optional)
+TEST_MODE = _bool("TEST_MODE", False)                    # mock client, no bot token
+ENCODE_ENABLED = _bool("ENCODE", True)                   # ENCODE=False → upload source as-is
+OG_UPLOAD = _bool("OG_UPLOAD", False)                     # also upload the original file
+SS_UPLOAD = _bool("SS_UPLOAD", False)                     # sample clip + screenshots in CLOUD_CHANNEL
+SEPARATE_CHANNEL_UPLOAD = _bool("SEPARATE_CHANNEL_UPLOAD", False)
+LOG_ON_MAIN = _bool("LOG_ON_MAIN", False)                 # also post the encode log to MAIN_CHANNEL
+SEND_SCHEDULE = _bool("SEND_SCHEDULE", False)             # daily 00:30 IST schedule post
+RESTART_EVERDAY = _bool("RESTART_EVERDAY", False)         # daily 02:01 IST restart
+DELETE_FILES_FROM_PMS = _bool("DELETE_FILES_FROM_PMS", False)
+CRF = _int("CRF", 0)                                     # AutoAnimeBot CRF name (0 = profile default)
+PROGRESS_BAR = _get("PROGRESS_BAR", "")                  # "filled,empty" chars or template
+FSUB_LINK_EXPIRY = _int("FSUB_LINK_EXPIRY", 0)
+WATERMARK_KEY = _get("WATERMARK_KEY", "")                # invisible poster watermark (Anime-Poster-Bot)
+MAX_CHANNELS = _int("MAX_CHANNELS", 10)
+SAMPLE_FROM_INSTANT = _bool("SAMPLE_FROM_INSTANT", False)
+# MongoDB names accepted for configuration parity (SQLite stays the store)
+MONGO_SRV = _get("MONGO_SRV", "") or _get("MONGO_URL", "")
+MONGO_NAME = _get("MONGO_NAME", "")
+# AutoAnimeBot: extra RSS feeds for 1080 / 720 / sd quality variants
+RSS_FEEDS_EXTRA = [u.strip() for u in _get("RSS_FEEDS_EXTRA", "").split(",") if u.strip()]
+TARGET_CHAT_ID = _int("TARGET_CHAT_ID", 0)
+SET_INTERVAL = _int("SET_INTERVAL", 300)
 
 # ============================================================================
 # Multi-source engine overrides
@@ -144,6 +174,8 @@ MANGA_ADULT_SOURCES = _bool("MANGA_ADULT_SOURCES", False)
 START_IMAGES = [u.strip() for u in _get(
     "START_IMAGES", ""
 ).split(",") if u.strip()]
+if not START_IMAGES and _get("START_PIC"):
+    START_IMAGES = [_get("START_PIC")]
 FSUB_PIC = _get("FSUB_PIC", "")
 
 # ============================================================================
