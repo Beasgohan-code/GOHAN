@@ -22,6 +22,9 @@ natsort>=8.4.0
 # Poster engine / thumbnails
 Pillow>=10.0.0
 
+# Video-tube downloads (direct mp4/m3u8 + generic extractors)
+yt-dlp>=2025.1.1
+
 # Ongoing tracker (RSS feeds)
 feedparser>=6.0.11
 

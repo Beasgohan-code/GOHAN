@@ -40,7 +40,7 @@ VIDEO_EXTS = (".mkv", ".mp4", ".m4v", ".ts", ".webm", ".avi")
 
 @dataclass
 class Job:
-    kind: str                      # episode | torrent | manga
+    kind: str                      # episode | torrent | manga | tube
     user_id: int
     chat_id: int
     title: str = ""
@@ -232,6 +232,47 @@ class JobManager:
         if not path:
             raise RuntimeError("Download finished but no video file was found")
         return str(path), {"percent": 100.0}
+
+    async def _acquire_tube(self, job: Job, workdir: Path, panel: LivePanel) -> str:
+        """Tube path: resolve video page → yt-dlp download (site scraper or generic)."""
+        from autoanime.services import tube as tube_service
+
+        dl_q: "queue.Queue" = queue.Queue()
+        state = {"percent": 0.0, "status": "Resolving tube stream…", "speed": "", "file": None, "error": None}
+        loop = asyncio.get_running_loop()
+
+        def worker():
+            try:
+                res = tube_service.download_tube(
+                    job.url, workdir, dl_q, source_id=job.source or None,
+                )
+                if res.get("ok"):
+                    return res
+                return {"ok": False, "error": res.get("error") or "yt-dlp download failed"}
+            except Exception as exc:  # noqa: BLE001
+                return {"ok": False, "error": str(exc)}
+
+        future = loop.run_in_executor(None, worker)
+        while not future.done():
+            _drain_dl(dl_q, state)
+            html = self._progress_html(
+                job, state["status"], state["percent"],
+                [("📥 yt-dlp", f"{progress_bar(state['percent'])} {state['percent']:.0f}%"),
+                 ("⚡ Speed", state["speed"] or "—"),
+                 ("🌐 Tube", tube_service.source_name(job.source) if job.source else "generic yt-dlp")],
+            )
+            await panel.update(html)
+            await asyncio.sleep(0.6)
+        _drain_dl(dl_q, state)
+        res = await future
+        if not res.get("ok"):
+            raise RuntimeError(state.get("error") or res.get("error") or "yt-dlp download failed")
+        path = res.get("file") or state.get("file") or _find_video(workdir)
+        if not path or not Path(path).exists():
+            path = _find_video(workdir)
+        if not path:
+            raise RuntimeError("yt-dlp finished but no video file was found")
+        return str(path)
 
     async def _acquire_torrent(self, job: Job, workdir: Path, panel: LivePanel) -> str:
         state = {"percent": 0.0, "status": "Starting torrent…", "speed": "", "file": None, "error": None}
@@ -520,7 +561,7 @@ class JobManager:
         workdir.mkdir(parents=True, exist_ok=True)
         try:
             # fill in synopsis / score from AniList if the caller did not
-            if not job.synopsis:
+            if not job.synopsis and job.kind != "tube":
                 try:
                     meta = await anilist.search_best_match(job.title)
                     if meta:
@@ -539,6 +580,8 @@ class JobManager:
 
             if job.kind == "torrent":
                 source_file = await self._acquire_torrent(job, workdir, panel)
+            elif job.kind == "tube":
+                source_file = await self._acquire_tube(job, workdir, panel)
             else:
                 source_file, _ = await self._acquire_stream(job, workdir, panel)
 

@@ -4,6 +4,7 @@
 #  Only sources that passed the live health check (search -> series ->
 #  pages -> image download) are imported here. Dead / Cloudflare-blocked
 #  scrapers stay on disk in sources/scrapers/ but are NOT registered.
+#  Pass 3: manhwatop + pornhwaz re-enabled after the curl_cffi retest.
 #  Run `python scripts/healthcheck.py` to re-test the list below.
 #
 #  Original Manhua-Bot scrapers: GPL-3.0 (Beasgohan-code/Manhua-Bot).
@@ -19,11 +20,13 @@ from sources.scrapers.mangakatana import MangaKatanaWebs
 from sources.scrapers.mangaread import MangaReadWebs
 from sources.scrapers.manhuaplus import ManhuaplusWebs
 from sources.scrapers.mgeko import MgekoWebs
+from sources.scrapers.manhwatop import ManhwaTopWebs
 # --- healthy: adult ---
 from sources.scrapers.imhentai import ImHentaiWebs
 from sources.scrapers.asmhentai import AsmHentaiWebs
 from sources.scrapers.hentaifox import HentaiFoxWebs
 from sources.scrapers.allporncomic import AllPornComicWebs
+from sources.scrapers.pornhwaz import PornhwazWebs
 
 __all__ = [
     # general
@@ -36,9 +39,11 @@ __all__ = [
     "MangaReadWebs",
     "ManhuaplusWebs",
     "MgekoWebs",
+    "ManhwaTopWebs",
     # adult
     "ImHentaiWebs",
     "AsmHentaiWebs",
     "HentaiFoxWebs",
     "AllPornComicWebs",
+    "PornhwazWebs",
 ]

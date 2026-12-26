@@ -7,6 +7,7 @@ import time
 
 ANIME_CACHE: dict[str, dict] = {}
 MANGA_CACHE: dict[str, dict] = {}
+TUBE_CACHE: dict[str, dict] = {}
 POSTER_CACHE: dict[str, dict] = {}
 PENDING: dict[int, dict] = {}
 LAST_POSTER: dict[str, dict] = {}     # token -> latest Rendered (jpg/png/caption)

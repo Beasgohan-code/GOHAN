@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from autoanime.handlers import admin, anime, callbacks, manga, ongoing, posters, start
+from autoanime.handlers import admin, anime, callbacks, manga, ongoing, posters, start, tube
 from autoanime.handlers.state import PENDING
 
 log = logging.getLogger("autoanime.handlers")
@@ -18,6 +18,7 @@ def _command_map():
         "ping": start.ping_cmd,
         "anime": anime.anime_cmd,
         "manga": manga.manga_cmd,
+        "tube": tube.tube_cmd,
         "search": manga.search_cmd,
         "dl": manga.dl_cmd,
         "sources": manga.sources_cmd,
@@ -76,6 +77,8 @@ async def _text_router(client, message) -> None:
                 return await posters.poster_search_and_show(client, message, text)
             if mode == "anime":
                 return await anime.search_and_show(client, message, text)
+            if mode == "tube":
+                return await tube.search_and_show(client, message, text)
             if mode == "broadcast":
                 return await admin.finish_broadcast(client, message, text)
         # default: anime search

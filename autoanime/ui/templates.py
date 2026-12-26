@@ -256,3 +256,50 @@ def search_result_buttons(token: str, results: list, page: int = 1, per_page: in
     rows.append(nav)
     rows.append([btn("🏠 Home", "home", style=DANGER)])
     return kb(*rows)
+
+
+# ---------------------------------------------------------------------------
+# Tube (video-tube source kind) buttons
+# ---------------------------------------------------------------------------
+def tube_result_buttons(token: str, results: list, page: int = 1, per_page: int = 6):
+    """Tube search results. Callbacks: tpick:{token}:{idx}, tsearch:{token}:{page}."""
+    total_pages = max(1, (len(results) + per_page - 1) // per_page)
+    page = max(1, min(page, total_pages))
+    start = (page - 1) * per_page
+    rows = []
+    for i, r in enumerate(results[start:start + per_page], start):
+        title = r.title if hasattr(r, "title") else r.get("title", "?")
+        src = r.source_name if hasattr(r, "source_name") else r.get("source_name", "")
+        label = f"{title} • {src}" if src else str(title)
+        rows.append([btn(label[:54], f"tpick:{token}:{i}", style=PRIMARY, raw=True)])
+    nav = []
+    if page > 1:
+        nav.append(btn("◀ Prev", f"tsearch:{token}:{page - 1}", style=PRIMARY))
+    nav.append(btn(f"• {page}/{total_pages} •", "noop", style=DEFAULT))
+    if page < total_pages:
+        nav.append(btn("Next ▶", f"tsearch:{token}:{page + 1}", style=PRIMARY))
+    rows.append(nav)
+    rows.append([btn("🏠 Home", "home", style=DANGER)])
+    return kb(*rows)
+
+
+def tube_quality_buttons(token: str, idx: int):
+    """Quality picker for one tube video (5 qualities, all-5, back, home)."""
+    from config import QUALITIES
+    from autoanime.services.encoder import get_profile
+
+    rows, current = [], []
+    for qi, key in enumerate(QUALITIES):
+        prof = get_profile(key)
+        current.append(btn(f"🎬 {prof.label}", f"tq:{token}:{idx}:{qi}", style=SUCCESS, raw=True))
+        if len(current) == 2:
+            rows.append(current)
+            current = []
+    if current:
+        rows.append(current)
+    rows.append([btn("📦 All 5 Qualities", f"tqa:{token}:{idx}", style=PRIMARY, raw=True)])
+    rows.append([
+        btn("◀ Results", f"tb:{token}", style=DANGER),
+        btn("🏠 Home", "home", style=PRIMARY),
+    ])
+    return kb(*rows)

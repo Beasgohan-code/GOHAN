@@ -167,8 +167,10 @@ PORT = _int("PORT", 0)
 LOG_LEVEL = _get("LOG_LEVEL", "INFO").upper()
 MAX_RESULTS = _int("MAX_RESULTS", 12)
 MANGA_SEARCH_TIMEOUT = _int("MANGA_SEARCH_TIMEOUT", 14)
-ANIME_SEARCH_TIMEOUT = _int("ANIME_SEARCH_TIMEOUT", 18)
+ANIME_SEARCH_TIMEOUT = _int("ANIME_SEARCH_TIMEOUT", 30)
 MANGA_ADULT_SOURCES = _bool("MANGA_ADULT_SOURCES", False)
+TUBE_ENABLED = _bool("TUBE_ENABLED", True)                 # adult video-tube path (/tube)
+TUBE_SEARCH_LIMIT = _int("TUBE_SEARCH_LIMIT", 4)           # results per tube source
 
 # /start images (random pick). Empty list = plain rich text card.
 START_IMAGES = [u.strip() for u in _get(

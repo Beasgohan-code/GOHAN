@@ -11,11 +11,11 @@ from anime_sources.base import SOURCE_NAMES, get_provider
 
 log = logging.getLogger("autoanime.anime")
 
-# Live, in-process providers that passed the pass-2 health check
-# (search -> episodes -> resolve streams). Other providers stay on disk in
-# anime_sources/ but are disabled until they serve streams again.
+# Live, in-process providers that passed the pass-3 health check
+# (search -> episodes -> resolve streams). animegg was re-enabled in pass 3:
+# its host answers and resolves 12 episodes / 4 streams again.
 ANIME_SOURCES = [
-    "hianime", "anikoto", "animesalt",
+    "hianime", "anikoto", "animesalt", "animegg",
 ]
 
 

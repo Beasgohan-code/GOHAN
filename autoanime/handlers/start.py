@@ -10,7 +10,7 @@ import config
 from autoanime import db as db_module
 from autoanime.handlers.common import gate, upsert_user
 from autoanime.handlers.state import START_TIME
-from autoanime.services import anime_search
+from autoanime.services import anime_search, tube as tube_service
 from autoanime.services.downloader import copy_stored_file
 from autoanime.services.manga import list_manga_sources
 from autoanime.ui import cards
@@ -24,6 +24,7 @@ HELP_COMMANDS = [
     ("help", "This command list"),
     ("anime <name>", "Search anime across every source"),
     ("manga <name>", "Search manhua / manga (PDF or CBZ)"),
+    ("tube <name|url>", "Search tube sites or resolve a video URL (yt-dlp)"),
     ("dl <source> <id> [ch]", "Direct manhua chapter download"),
     ("sources", "List every loaded anime + manga source"),
     ("format pdf|cbz", "Pick your manhua file format"),
@@ -59,6 +60,7 @@ async def _home_stats() -> dict:
         "users": users,
         "anime_sources": len(anime_search.available_anime_sources()),
         "manga_sources": len(list_manga_sources()),
+        "tube_sources": len(tube_service.list_tube_sources()) if config.TUBE_ENABLED else 0,
     }
 
 
@@ -116,6 +118,7 @@ async def about_cmd(client, message) -> None:
         + richgram.rich_kv_table([
             ("🎬 Anime engine", "AnimeDL multi-source providers"),
             ("📚 Manga engine", "Manhua-Bot scrapers + compat layer"),
+            ("🔞 Tube engine", "yt-dlp + site scrapers (search → stream → 5 qualities)"),
             ("🎨 Posters", "Anime-Poster-Bot 14 styles"),
             ("📡 Auto upload", "AutoAnimeBot RSS tracker + button file store"),
             ("💎 Rich UI", "wzgram + richgram (Bot API 10.x)"),

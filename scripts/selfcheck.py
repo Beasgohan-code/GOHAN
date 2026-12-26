@@ -83,12 +83,19 @@ async def main() -> int:
         import config
         from autoanime import db as db_module
         from autoanime.ui import cards, keys, send, templates
-        from autoanime.services import anilist, anime_search, downloader, encoder, jobs, manga, tracker
+        from autoanime.services import anilist, anime_search, downloader, encoder, jobs, manga, tracker, tube as tube_service
         from autoanime.handlers import callbacks, register, _command_map
         from richgram import RICH_AVAILABLE
         from richgram.rich_ui import _has_rich_only_tags
         check("core imports", True)
         check("richgram rich support", bool(RICH_AVAILABLE))
+        try:
+            import yt_dlp
+            check("yt-dlp import", bool(getattr(yt_dlp, "version", None)), yt_dlp.version.__version__)
+        except Exception as exc:  # noqa: BLE001
+            check("yt-dlp import", False, str(exc))
+        import tube_sources
+        check("tube_sources import", bool(tube_sources.TUBE_SOURCES), f"{len(tube_sources.TUBE_SOURCES)} sources")
     except Exception as exc:  # noqa: BLE001
         import traceback
         traceback.print_exc()
@@ -126,6 +133,9 @@ async def main() -> int:
             "poster": cards.poster_card("Naruto", "Style 1", "AniList poster", 1),
             "manga_search": cards.manga_search_header("solo", 4),
             "manga_chapters": cards.manga_chapters_header("Solo", "Asura", 10),
+            "tube_search": cards.tube_search_header("sakura", 8),
+            "tube_header": cards.tube_header("Sakura", "HentaiOcean", "m3u8"),
+            "tube_quality": cards.tube_quality_header("Sakura", "HentaiOcean"),
         }
         bad = []
         for name, h in htmls.items():
@@ -153,8 +163,10 @@ async def main() -> int:
         kb_ = templates.episode_list_buttons("abcd1234", 0, [{"number": str(i), "url": "u"} for i in range(1, 26)], 2)
         sb = templates.search_result_buttons("abcd1234", [{"title": "Naruto"}], 1)
         eb = templates.episode_card_buttons("naruto:1:1", [0, 1, 2, 3, 4], "https://t.me/x", "https://t.me/y")
+        trb = templates.tube_result_buttons("abcd1234", [{"title": "Sakura", "source_name": "HentaiOcean"}], 1)
+        tqb = templates.tube_quality_buttons("abcd1234", 0)
         too_long = []
-        for markup in (k, kb_, sb, eb):
+        for markup in (k, kb_, sb, eb, trb, tqb):
             for row in markup.inline_keyboard:
                 for b in row:
                     cd = getattr(b, "callback_data", None)
@@ -162,6 +174,7 @@ async def main() -> int:
                         too_long.append(str(cd))
         check("inline keyboards + callback data <= 64 bytes", not too_long, ", ".join(too_long[:3]))
         check("quality buttons = 5 + all + nav", len(k.inline_keyboard) == 5, f"{len(k.inline_keyboard)} rows")
+        check("tube quality buttons = 5 + all + nav", len(tqb.inline_keyboard) == 5, f"{len(tqb.inline_keyboard)} rows")
         check("small caps helper", keys.sc("Download Now") == "ᴅᴏᴡɴʟᴏᴀᴅ ɴᴏᴡ")
     except Exception as exc:  # noqa: BLE001
         import traceback
@@ -196,6 +209,41 @@ async def main() -> int:
         import traceback
         traceback.print_exc()
         check("manga scrapers loaded", False, str(exc))
+
+    print("== tube sources ==")
+    try:
+        tube_svc = tube_service
+        tube_rows = tube_svc.list_tube_sources()
+        # pass 3: only tube sites that resolved + downloaded are registered
+        check("tube sources loaded", len(tube_rows) >= 10, f"{len(tube_rows)}: {', '.join(r['id'] for r in tube_rows)}")
+        for row in tube_rows:
+            src = tube_svc.get_tube_source(row["id"])
+            ok_src = callable(src.search) and callable(src.resolve) and src.matches(src.base_url)
+            if not ok_src:
+                check(f"tube source instantiate ({row['id']})", False)
+                break
+        else:
+            check("every tube source instantiate", True)
+        # offline parser check: HentaiCity HLS pick
+        from tube_sources.sites import HentaiCityTube, _ocean_parse
+        hc = HentaiCityTube().parse_stream(
+            '<video><source src="https://hls.hentaicity.com/_hls/flv/1/x/master.m3u8?t=1"></video>',
+            "https://www.hentaicity.com/video/x.html")
+        check("tube site parser (HentaiCity HLS)", hc.ext == "m3u8" and "master.m3u8" in hc.stream_url)
+        oj = _ocean_parse(
+            '<script> var jsondata = {"info":[{"videoname":"X"}],"mirrors":[{"mirrorurl":'
+            '"https:\\/\\/w2.hentaiocean.com\\/play?vid=X.mp4"}]} </script>',
+            "https://hentaiocean.com/embed/x", "hentaiocean")
+        check("tube site parser (HentaiOcean mirrors)", bool(oj and "w2.hentaiocean.com/download/X.mp4" in oj.stream_url))
+        from autoanime.services import tube as tube_mod
+        opts = tube_mod._ydl_options(Path(TMP), {"Referer": "https://x/"}, lambda d: None)
+        check("yt-dlp options built", opts["outtmpl"].endswith("source.%(ext)s") and opts["noplaylist"])
+        check("generic yt-dlp fallback available", callable(tube_mod.resolve_generic) and callable(tube_sources.resolve_tube))
+        check("job manager has tube acquire", callable(getattr(jobs.JobManager, "_acquire_tube", None)))
+    except Exception as exc:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        check("tube sources loaded", False, str(exc))
 
     print("== encoder ==")
     try:
@@ -248,6 +296,10 @@ async def main() -> int:
     try:
         cmds = _command_map()
         check("command table", len(cmds) >= 25, f"{len(cmds)} commands")
+        check("tube command registered", "tube" in cmds)
+        from autoanime.services.jobs import Job as _Job
+        tj = _Job(kind="tube", user_id=1, chat_id=1, title="X", episode="1", url="https://hentaiocean.com/watch/x")
+        check("tube job dataclass", tj.kind == "tube" and tj.id and len(tj.id) == 8)
         from autoanime.services.jobs import Job, _drain_dl, _drain_enc
         j = Job(kind="episode", user_id=1, chat_id=1, title="X", episode="1")
         check("job dataclass", j.id and len(j.id) == 8)

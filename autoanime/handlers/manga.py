@@ -10,7 +10,7 @@ import config
 from autoanime import db as db_module
 from autoanime.handlers.common import gate, gate_callback, upsert_user
 from autoanime.handlers.state import MANGA_CACHE, new_token, prune
-from autoanime.services import anime_search, manga as manga_service
+from autoanime.services import anime_search, manga as manga_service, tube as tube_service
 from autoanime.services.jobs import Job, manager
 from autoanime.ui import cards
 from autoanime.ui.keys import btn, kb, PRIMARY, SUCCESS, DANGER, DEFAULT
@@ -321,8 +321,9 @@ async def sources_cmd(client, message) -> None:
         return
     animes = [name for _, name in anime_search.available_anime_sources()]
     mangas = [f"{s['id']} — {s['name']}" + (" 🔞" if s["adult"] else "") for s in manga_service.list_manga_sources(include_adult=True)]
+    tubes = [f"{s['id']} — {s['name']}" for s in tube_service.list_tube_sources()]
     await send_card(client, message.chat.id,
-                    cards.sources_card(len(mangas), animes, mangas),
+                    cards.sources_card(len(mangas), animes, mangas, tubes),
                     kb([btn("🏠 Home", "home", style=PRIMARY)]), reply_to=message.id)
 
 
@@ -330,7 +331,8 @@ async def sources_callback(client, cb) -> None:
     await gate_callback(client, cb)
     animes = [name for _, name in anime_search.available_anime_sources()]
     mangas = [f"{s['id']} — {s['name']}" for s in manga_service.list_manga_sources()]
+    tubes = [f"{s['id']} — {s['name']}" for s in tube_service.list_tube_sources()]
     await edit_card(client, cb.message.chat.id, cb.message.id,
-                    cards.sources_card(len(mangas), animes, mangas),
+                    cards.sources_card(len(mangas), animes, mangas, tubes),
                     kb([btn("🏠 Home", "home", style=PRIMARY)]))
     await answer_cb(cb)

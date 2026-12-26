@@ -121,6 +121,27 @@ async def live_search_stage() -> dict:
     return info
 
 
+async def live_tube_stage() -> dict:
+    """Real network stage: tube search (hentaiocean) -> video page -> stream URL."""
+    from autoanime.services import tube as tube_service
+    info = {"hits": 0, "title": "", "stream": "", "ext": "", "error": ""}
+    try:
+        hits = await asyncio.wait_for(
+            asyncio.to_thread(tube_service.search_tube, "sakura", ["hentaiocean"], 2), timeout=45)
+        info["hits"] = len(hits)
+        if not hits:
+            info["error"] = "tube search returned 0 results"
+            return info
+        info["title"] = hits[0]["title"]
+        res = await asyncio.wait_for(
+            asyncio.to_thread(tube_service.resolve_tube, hits[0]["url"], "hentaiocean"), timeout=45)
+        info["stream"] = res.stream_url
+        info["ext"] = res.ext
+    except Exception as exc:  # noqa: BLE001
+        info["error"] = f"{type(exc).__name__}: {exc}"
+    return info
+
+
 async def run() -> int:
     await db_module.db.init()
     mock = MockClient(username="mock_bot")
@@ -225,6 +246,92 @@ async def run() -> int:
         await start_handlers.start_cmd(mock, msg)
         ok_cmd = len(mock.copied) > copied_before
     step(ok_cmd, "/start dl_<token> handler sends the file", "")
+
+    # ---- 9. tube path: live search -> resolve (site scraper / yt-dlp) ---------
+    tinfo = await live_tube_stage()
+    step(tinfo["hits"] > 0 and bool(tinfo["stream"]),
+         "tube: live search -> video page -> stream URL",
+         f"{tinfo['title'][:30]!r} hits={tinfo['hits']} ext={tinfo['ext']} "
+         f"{tinfo['stream'][:48]} {tinfo['error']}".strip())
+    tube_url = (tinfo["stream"] and tinfo["title"]) and "https://hentaiocean.com/watch/mock" or "https://hentaiocean.com/watch/mock"
+
+    # ---- 10. tube job: yt-dlp download (stand-in) -> 5 encodes -> upload ------
+    from autoanime.services import tube as tube_mod
+    from autoanime.services.encoder import active_qualities
+
+    tube_work = Path(TMP) / "tube_job_e2e"
+    tube_clip = make_source_clip(tube_work / "source.mp4")
+    orig_download = tube_mod.download_tube
+
+    def fake_download(url, workdir, progress_q=None, **kw):
+        if progress_q is not None:
+            progress_q.put({"percent": "50%", "speed": "2.0 MB/s", "status": "Downloading video with yt-dlp…"})
+            progress_q.put({"finished": True, "filename": tube_clip, "percent": "100%"})
+        return {"ok": True, "file": tube_clip, "bytes": Path(tube_clip).stat().st_size,
+                "resolved": {"stream_url": kw.get("resolved").stream_url if kw.get("resolved") else tube_url}}
+
+    tube_mod.download_tube = fake_download
+    tube_title = "Tube E2E Test"
+    tube_job = Job(
+        kind="tube", user_id=OWNER, chat_id=OWNER, title=tube_title,
+        season="1", episode="1", url=tube_url, source="hentaiocean",
+        qualities=[p.key for p in active_qualities()], announce=True,
+    )
+    terr = ""
+    try:
+        await asyncio.wait_for(manager._run_episode(tube_job), timeout=240)
+    except Exception as exc:  # noqa: BLE001
+        terr = f"{type(exc).__name__}: {exc}"
+    finally:
+        tube_mod.download_tube = orig_download
+    step(not terr, "tube job: yt-dlp acquire -> 5 encodes -> upload", terr or "no error")
+
+    tube_key = make_ep_key(tube_title, "1", "1")
+    tube_files = await db_module.db.get_files(tube_key)
+    tube_quals = sorted(f["quality"] for f in tube_files if f["quality"] != "og")
+    step(tube_quals == ["0", "1", "2", "3", "4"], "tube job: 5 qualities stored in DB",
+         f"keys={sorted(f['quality'] for f in tube_files)}")
+    tube_posts = [m for m in mock.find(MAIN_CHANNEL)
+                  if m.reply_markup and tube_title in (m.caption or "")]
+    tube_post = tube_posts[-1] if tube_posts else None
+    tube_dl = [b for b in (url_buttons(tube_post.reply_markup) if tube_post else [])
+               if "t.me/mock_bot?start=dl_" in (b.url or "") and "Original" not in (b.text or "")]
+    step(bool(tube_post) and len(tube_dl) == 5 and "Quality" in (tube_post.caption or ""),
+         "tube job: channel caption + 5 quality buttons",
+         f"posts={len(tube_posts)} quality_buttons={len(tube_dl)}")
+    pm_tube = []
+    for m in mock.find(OWNER):
+        if m.reply_markup:
+            pm_tube += [b.callback_data for b in cb_buttons(m.reply_markup)
+                        if (b.callback_data or "").startswith(f"get:{tube_key}:")]
+    pm_tube_quals = [d for d in pm_tube if not d.endswith(":og")]
+    step(len(pm_tube_quals) == 5 and len(pm_tube) == 6,
+         "tube job: PM card has 5 callback quality buttons (+ OG)", f"{len(pm_tube)} buttons")
+
+    # ---- 11. tube handlers: result -> quality picker -> enqueue ---------------
+    from autoanime.handlers import tube as tube_handlers
+    from autoanime.handlers.state import TUBE_CACHE
+
+    tok = "e2etube1"
+    TUBE_CACHE[tok] = {"query": "sakura", "results": [{
+        "title": "Sakura Tube", "url": tube_url, "source": "hentaiocean",
+        "source_name": "HentaiOcean", "poster": ""}], "ts": 0.0, "selected": None}
+    while not manager.queue.empty():
+        manager.queue.get_nowait()
+    cb = MockCallbackQuery(data=f"tpick:{tok}:0", from_user=user,
+                           message=MockMessage(1, MockChat(OWNER), text="results"))
+    await tube_handlers.cb_pick(mock, cb, tok, "0")
+    pick_markup = mock.edits[-1]["reply_markup"]
+    pick_datas = [b.callback_data for row in pick_markup.inline_keyboard for b in row
+                  if (b.callback_data or "").startswith(f"tq:{tok}:0:")]
+    cb2 = MockCallbackQuery(data=f"tqa:{tok}:0", from_user=user,
+                            message=MockMessage(1, MockChat(OWNER), text="quality"))
+    await tube_handlers.cb_download_all(mock, cb2, tok, "0")
+    queued = manager.queue.get_nowait() if not manager.queue.empty() else None
+    step(len(pick_datas) == 5 and queued is not None and queued.kind == "tube" and len(queued.qualities) == 5,
+         "tube handlers: result -> quality picker -> queue job",
+         f"quality_buttons={len(pick_datas)} job={getattr(queued, 'kind', None)} quals={len(getattr(queued, 'qualities', []))}")
+    TUBE_CACHE.pop(tok, None)
 
     # ---- summary --------------------------------------------------------------
     passed = sum(1 for ok, _, _ in RESULTS if ok)

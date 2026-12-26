@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from autoanime.handlers import admin, anime, manga, ongoing, posters, start
+from autoanime.handlers import admin, anime, manga, ongoing, posters, start, tube
 from autoanime.handlers.common import gate_callback
 from autoanime.handlers.state import PENDING
 from autoanime.services.jobs import send_stored_quality
@@ -19,6 +19,7 @@ log = logging.getLogger("autoanime.callbacks")
 HINTS = {
     "anime": ("🔍 Search anime", "Send the <b>anime name</b> in this chat."),
     "manga": ("📚 Search manhua", "Send the <b>manhua / manga name</b> in this chat."),
+    "tube": ("🔞 Tube search", "Send a <b>title</b> or a <b>video page URL</b> in this chat."),
     "poster": ("🎨 Poster maker", "Send the <b>anime name</b> for the poster."),
 }
 
@@ -130,6 +131,16 @@ async def callback_router(client, callback) -> None:
             await manga.cb_chapters_page(client, callback, parts[1], parts[2], parts[3])
         elif head == "mdl" and len(parts) >= 4:
             await manga.cb_download_chapter(client, callback, parts[1], parts[2], parts[3])
+        elif head == "tsearch" and len(parts) >= 3:
+            await tube.cb_search_page(client, callback, parts[1], parts[2])
+        elif head == "tpick" and len(parts) >= 3:
+            await tube.cb_pick(client, callback, parts[1], parts[2])
+        elif head == "tb" and len(parts) >= 2:
+            await tube.cb_back(client, callback, parts[1])
+        elif head == "tq" and len(parts) >= 4:
+            await tube.cb_download(client, callback, parts[1], parts[2], parts[3])
+        elif head == "tqa" and len(parts) >= 3:
+            await tube.cb_download_all(client, callback, parts[1], parts[2])
         elif head == "ppick" and len(parts) >= 3:
             await posters.cb_post_pick(client, callback, parts[1], parts[2])
         elif head == "pstyle" and len(parts) >= 3:

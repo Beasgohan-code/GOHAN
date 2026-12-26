@@ -5,10 +5,10 @@ from autoanime.services import manga as manga_service
 
 EXPECTED_MANGA = {
     "demonicscans", "kingofshojo", "mangadass", "mangadistrict", "manhadna",
-    "mangakatana", "mangaread", "manhuaplus", "mgeko",
-    "imhentai", "asmhentai", "hentaifox", "allporncomic",
+    "mangakatana", "mangaread", "manhuaplus", "mgeko", "manhwatop",
+    "imhentai", "asmhentai", "hentaifox", "allporncomic", "pornhwaz",
 }
-EXPECTED_ANIME = ["hianime", "anikoto", "animesalt"]
+EXPECTED_ANIME = ["hianime", "anikoto", "animesalt", "animegg"]
 
 
 def test_manga_registry_only_healthy_sources():
@@ -18,7 +18,7 @@ def test_manga_registry_only_healthy_sources():
 
 def test_adult_flag_and_filter():
     adult = {s["id"] for s in manga_service.list_manga_sources(include_adult=True) if s["adult"]}
-    assert adult == {"imhentai", "asmhentai", "hentaifox", "allporncomic"}
+    assert adult == {"imhentai", "asmhentai", "hentaifox", "allporncomic", "pornhwaz"}
     non_adult = {s["id"] for s in manga_service.list_manga_sources(include_adult=False)}
     assert "hentaifox" not in non_adult and "manhuaplus" in non_adult
 

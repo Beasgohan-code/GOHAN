@@ -35,7 +35,7 @@ class GogoSource(BaseProvider):
         if custom:
             return [custom.rstrip("/")]
         return [
-            "https://anitaku.pe", "https://anitaku.to",
+            "https://anitaku.io", "https://anitaku.pe", "https://anitaku.to",
             "https://gogoanimehd.io", "https://gogoanimehd.to",
             "https://gogoanime.hu",
             "https://gogoanime.bid", "https://anitaku.bz",

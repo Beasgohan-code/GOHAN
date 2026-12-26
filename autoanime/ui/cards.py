@@ -37,6 +37,7 @@ def home_card(name: str, user_name: str, stats: dict) -> str:
         + rich_kv_table([
             ("🎬 Anime sources", str(stats.get("anime_sources", 0))),
             ("📚 Manga sources", str(stats.get("manga_sources", 0))),
+            ("🔞 Tube sources", str(stats.get("tube_sources", 0))),
             ("👥 Users", str(stats.get("users", 0))),
             ("🎞️ Qualities", " · ".join(QUALITIES)),
             ("🤖 Version", VERSION),
@@ -44,6 +45,7 @@ def home_card(name: str, user_name: str, stats: dict) -> str:
         + rich_details("✨ What can I do?", rich_list([
             "<b>Anime</b> — send any anime name or use /anime",
             "<b>Manhua</b> — /manga &lt;name&gt; (PDF / CBZ)",
+            "<b>Tube</b> — /tube &lt;name|url&gt; (yt-dlp + 5 qualities)",
             "<b>Posters</b> — /poster &lt;name&gt; (14 styles)",
             "<b>Schedule</b> — /ongoing (today's releases, IST)",
             "<b>Auto upload</b> — /track &lt;title&gt; or let the tracker work",
@@ -56,10 +58,11 @@ def home_buttons():
     return kb(
         [btn("🔍 Search Anime", "hint:anime", style=SUCCESS, raw=True),
          btn("📚 Search Manhua", "hint:manga", style=SUCCESS, raw=True)],
+        [btn("🔞 Hentai Tube", "hint:tube", style=SUCCESS, raw=True),
+         btn("🎨 Posters", "hint:poster", style=PRIMARY, raw=True)],
         [btn("📅 Ongoing", "ongoing:0", style=PRIMARY, raw=True),
          btn("🗓️ Schedule", "schedule:0", style=PRIMARY, raw=True)],
-        [btn("🎨 Posters", "hint:poster", style=PRIMARY, raw=True),
-         btn("⚙️ Settings", "settings", style=PRIMARY, raw=True)],
+        [btn("⚙️ Settings", "settings", style=PRIMARY, raw=True)],
         [btn("📖 Help", "help", style=PRIMARY, raw=True),
          btn("📢 Channel", url=MAIN_CHANNEL_URL, style=PRIMARY, raw=True)],
     )
@@ -166,17 +169,25 @@ def done_buttons(ep_key: str, available: list[int], channel_url: str = MAIN_CHAN
 
 
 # ------------------------------------------------------------- info / settings
-def sources_card(manga_count: int, anime_names: list[str], manga_names: list[str]) -> str:
+def sources_card(manga_count: int, anime_names: list[str], manga_names: list[str],
+                 tube_names: list[str] | None = None) -> str:
+    tube_names = tube_names or []
+    pairs = [
+        ("🎬 Anime sources", f"<b>{len(anime_names)}</b>"),
+        ("📚 Manga sources", f"<b>{manga_count}</b>"),
+    ]
+    if tube_names:
+        pairs.append(("🔞 Tube sources", f"<b>{len(tube_names)}</b>"))
     body = (
-        rich_kv_table([
-            ("🎬 Anime sources", f"<b>{len(anime_names)}</b>"),
-            ("📚 Manga sources", f"<b>{manga_count}</b>"),
-        ])
+        rich_kv_table(pairs)
         + rich_details(f"🎬 Anime sources ({len(anime_names)})",
                        rich_list([escape(n) for n in anime_names]))
         + rich_details(f"📚 Manga sources ({manga_count})",
                        rich_list([escape(n) for n in manga_names[:60]]))
     )
+    if tube_names:
+        body += rich_details(f"🔞 Tube sources ({len(tube_names)})",
+                             rich_list([escape(n) for n in tube_names]))
     return _shell("🌐 Sources", body)
 
 
@@ -273,6 +284,34 @@ def manga_chapters_header(title: str, source: str, count: int) -> str:
         + rich_note("Pick a chapter. The bot builds a PDF or CBZ for you.")
     )
     return _shell("📖 Chapters", body)
+
+
+# ------------------------------------------------------------------ tube cards
+def tube_search_header(query: str, count: int) -> str:
+    body = (
+        f"<p>Tube results for <b>“{escape(query)}”</b></p>"
+        + rich_kv_table([("🔎 Matches", str(count))])
+        + rich_note("Pick a video, then choose a quality. Download runs through yt-dlp.")
+    )
+    return _shell("🔞 Tube search", body)
+
+
+def tube_header(title: str, source: str, ext: str = "") -> str:
+    pairs = [("🌐 Source", escape(source or "yt-dlp"))]
+    if ext:
+        pairs.append(("🎞️ Stream", escape(ext)))
+    body = f"<p><b>{escape(title)}</b></p>" + rich_kv_table(pairs)
+    return _shell("🔞 Tube video", body)
+
+
+def tube_quality_header(title: str, source: str) -> str:
+    rows = [(f"<b>{escape(key)}</b>", _quality_note(key)) for key in QUALITIES]
+    body = (
+        f"<p><b>{escape(title)}</b> — <b>{escape(source or 'yt-dlp')}</b></p>"
+        + rich_table(["<b>Quality</b>", "<b>Details</b>"], rows)
+        + rich_note("Choose one quality, or download all 5 in one job.")
+    )
+    return _shell("🎚️ Choose quality", body)
 
 
 def parse_progress_line(stage_i: int = 0, total: int = 5) -> str:

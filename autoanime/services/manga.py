@@ -17,7 +17,7 @@ from autoanime.utils.formatting import sanitize_filename
 log = logging.getLogger("autoanime.manga")
 
 ADULT_SOURCES = {
-    "imhentai", "asmhentai", "hentaifox", "allporncomic",
+    "imhentai", "asmhentai", "hentaifox", "allporncomic", "pornhwaz",
 }
 
 _REGISTRY: dict[str, dict] | None = None
