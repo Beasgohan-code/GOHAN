@@ -16,6 +16,7 @@ from config import BOT_NAME, VERSION, MAIN_CHANNEL_URL, SUPPORT_URL, QUALITIES
 from autoanime.utils.formatting import escape, progress_bar, truncate, human_size
 from autoanime.ui.keys import btn, kb, PRIMARY, SUCCESS, DANGER, DEFAULT, LINK
 from autoanime.ui.templates import DIVIDER, SMALL_DIVIDER
+from autoanime.ui.emojis import e, et
 
 
 def _shell(title: str, body: str, footer: str | None = None) -> str:
@@ -31,9 +32,9 @@ shell = _shell
 # ---------------------------------------------------------------- home / help
 def home_card(name: str, user_name: str, stats: dict) -> str:
     body = (
-        f"<p>Hey <b>{escape(user_name)}</b> 👋 — welcome to <b>{escape(name)}</b>.<br/>"
-        "Search anime, download manhua, grab <b>5 qualities</b> of every episode, "
-        "make posters, and auto-post new episodes.</p>"
+        f"<p>✨ Hey <b>{escape(user_name)}</b> 👋 — welcome to <b>{escape(name)}</b>.<br/>"
+        "🎬 Search anime. 📚 Download manga. 💎 Get 5 qualities for every episode. "
+        "🎨 Make posters. 📡 Auto-post new episodes.</p>"
         + rich_kv_table([
             ("🎬 Anime sources", str(stats.get("anime_sources", 0))),
             ("📚 Manga sources", str(stats.get("manga_sources", 0))),
@@ -134,15 +135,15 @@ def _quality_note(key: str) -> str:
 def progress_card(*, title: str, episode: str, stage: str, percent: float,
                   rows: list[tuple[str, str]], extra_note: str | None = None,
                   episode_label: str = "Episode") -> str:
-    bar = progress_bar(percent, 16)
+    bar = progress_bar(percent, 14)
     body = (
         f"<p><b>{escape(title)}</b> — {escape(episode_label)} <b>{escape(episode)}</b></p>"
-        + rich_pre(f"{bar} {percent:5.1f}%   {escape(stage)}")
+        + rich_pre(f"{bar}  {percent:5.1f}%  {escape(stage)}")
         + rich_kv_table(rows)
     )
     if extra_note:
         body += rich_note(escape(extra_note), expandable=True)
-    return _shell("⚙️ Processing", body)
+    return _shell(f"{e('progress')} Processing", body)
 
 
 def done_card(*, title: str, season: str, episode: str, files: list[dict],
