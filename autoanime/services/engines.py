@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import shutil
+import sys
 import subprocess
 import threading
 import time
@@ -41,6 +42,10 @@ ENGINE_LABELS = {
     "curl_cffi": "curl_cffi (Chrome)",
     "http": "HTTP range stream",
     "ffmpeg_hls": "FFmpeg HLS",
+    "you_get": "you-get",
+    "wget2": "Wget2",
+    "axel": "Axel",
+    "nm3u8dlre": "N_m3u8DL-RE",
 }
 ENGINE_NAMES = list(ENGINE_LABELS)
 _SAMPLE_OK = ("ytdlp", "ffmpeg_hls", "curl_cffi", "http")  # engines that can stop early
@@ -113,6 +118,18 @@ def availability() -> dict[str, tuple[bool, str]]:
     out["http"] = (True, "httpx")
     ff = shutil.which(config.FFMPEG) or shutil.which("ffmpeg")
     out["ffmpeg_hls"] = (bool(ff), str(ff) if ff else "ffmpeg not found")
+    try:
+        import you_get  # noqa: F401
+        out["you_get"] = (True, "python module")
+    except Exception as exc:  # noqa: BLE001
+        yg = shutil.which("you-get")
+        out["you_get"] = (bool(yg), str(yg) if yg else f"not installed: {exc}")
+    w2 = shutil.which("wget2")
+    out["wget2"] = (bool(w2), str(w2) if w2 else "wget2 not found")
+    ax = shutil.which("axel")
+    out["axel"] = (bool(ax), str(ax) if ax else "axel not found")
+    nm = shutil.which("N_m3u8DL-RE") or shutil.which("N_m3u8DL-RE.exe")
+    out["nm3u8dlre"] = (bool(nm), str(nm) if nm else "N_m3u8DL-RE not found")
     return out
 
 
@@ -130,13 +147,13 @@ def is_hls(url: str) -> bool:
 def order_for(url: str, *, kind: str = "auto", max_bytes: int = 0) -> list[str]:
     """Best engine order for this URL (before availability filtering)."""
     if kind == "tube_page":
-        order = ["ytdlp", "ffmpeg_hls", "curl_cffi", "http", "aria2_rpc", "aria2_cli"]
+        order = ["ytdlp", "you_get", "ffmpeg_hls", "curl_cffi", "http", "wget2", "axel", "aria2_rpc", "aria2_cli", "nm3u8dlre"]
     elif is_hls(url):
-        order = ["ffmpeg_hls", "ytdlp", "curl_cffi", "http", "aria2_rpc", "aria2_cli"]
+        order = ["ffmpeg_hls", "nm3u8dlre", "ytdlp", "you_get", "curl_cffi", "http", "wget2", "axel", "aria2_rpc", "aria2_cli"]
     elif is_direct_media(url) or kind in ("anime", "direct", "tube"):
-        order = ["aria2_rpc", "aria2_cli", "curl_cffi", "http", "ytdlp", "ffmpeg_hls"]
+        order = ["aria2_rpc", "aria2_cli", "curl_cffi", "http", "wget2", "axel", "you_get", "ytdlp", "ffmpeg_hls", "nm3u8dlre"]
     else:
-        order = ["ytdlp", "aria2_rpc", "aria2_cli", "curl_cffi", "http", "ffmpeg_hls"]
+        order = ["ytdlp", "you_get", "aria2_rpc", "aria2_cli", "curl_cffi", "http", "wget2", "axel", "ffmpeg_hls", "nm3u8dlre"]
     if max_bytes:
         order = [e for e in order if e in _SAMPLE_OK]
     override = (config.DOWNLOAD_ENGINES or "").strip()
@@ -473,6 +490,85 @@ def _engine_ffmpeg_hls(url, dest, headers, progress_q, sample_secs, max_bytes, *
     return {"path": str(dest), "bytes": dest.stat().st_size}
 
 
+# --------------------------------------------------------------------------- you-get
+def _engine_you_get(url, dest, headers, progress_q, sample_secs, max_bytes, **kw):
+    binary = shutil.which("you-get") or str(Path(sys.executable).parent / "you-get")
+    if not Path(binary).exists():
+        raise EngineUnavailable("you-get not installed")
+    if sample_secs or max_bytes:
+        raise EngineUnavailable("you-get cannot stop early")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [binary, "-o", str(dest.parent), "-O", dest.name, url]
+    for k, v in (headers or {}).items():
+        if v:
+            cmd[1:1] = ["--header", f"{k}: {v}"]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="ignore")
+    if proc.returncode != 0 or not dest.exists() or dest.stat().st_size == 0:
+        tail = " | ".join([ln for ln in (proc.stdout or "").splitlines() if ln.strip()][-3:])
+        raise RuntimeError(f"you-get exit {proc.returncode}: {tail[:240]}")
+    return {"path": str(dest), "bytes": dest.stat().st_size}
+
+
+# --------------------------------------------------------------------------- Wget2
+def _engine_wget2(url, dest, headers, progress_q, sample_secs, max_bytes, **kw):
+    binary = shutil.which("wget2")
+    if not binary:
+        raise EngineUnavailable("wget2 not installed")
+    if sample_secs or max_bytes:
+        raise EngineUnavailable("wget2 early stop not supported")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [binary, "-q", "--show-progress", "-O", str(dest), "--continue", url]
+    for k, v in (headers or {}).items():
+        if v:
+            cmd[1:1] = ["--header", f"{k}: {v}"]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="ignore")
+    if proc.returncode != 0 or not dest.exists() or dest.stat().st_size == 0:
+        tail = " | ".join([ln for ln in (proc.stdout or "").splitlines() if ln.strip()][-3:])
+        raise RuntimeError(f"wget2 exit {proc.returncode}: {tail[:240]}")
+    return {"path": str(dest), "bytes": dest.stat().st_size}
+
+
+# --------------------------------------------------------------------------- Axel
+def _engine_axel(url, dest, headers, progress_q, sample_secs, max_bytes, **kw):
+    binary = shutil.which("axel")
+    if not binary:
+        raise EngineUnavailable("axel not installed")
+    if sample_secs or max_bytes:
+        raise EngineUnavailable("axel early stop not supported")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [binary, "-q", "-o", str(dest), "-n", "8", url]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="ignore")
+    if proc.returncode != 0 or not dest.exists() or dest.stat().st_size == 0:
+        tail = " | ".join([ln for ln in (proc.stdout or "").splitlines() if ln.strip()][-3:])
+        raise RuntimeError(f"axel exit {proc.returncode}: {tail[:240]}")
+    return {"path": str(dest), "bytes": dest.stat().st_size}
+
+
+# --------------------------------------------------------------------------- N_m3u8DL-RE
+def _engine_nm3u8dlre(url, dest, headers, progress_q, sample_secs, max_bytes, **kw):
+    binary = shutil.which("N_m3u8DL-RE") or shutil.which("N_m3u8DL-RE.exe")
+    if not binary:
+        raise EngineUnavailable("N_m3u8DL-RE not installed")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [binary, url, "--save-dir", str(dest.parent), "--save-name", dest.stem, "--auto-select"]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="ignore")
+    produced = dest if dest.exists() else None
+    if produced is None:
+        # N_m3u8DL-RE may append .mp4/.mkv
+        for cand in dest.parent.glob(dest.stem + "*"):
+            if cand.is_file() and cand.stat().st_size > 0:
+                produced = cand
+                break
+    if proc.returncode != 0 or produced is None:
+        tail = " | ".join([ln for ln in (proc.stdout or "").splitlines() if ln.strip()][-3:])
+        raise RuntimeError(f"N_m3u8DL-RE exit {proc.returncode}: {tail[:240]}")
+    if produced != dest:
+        try:
+            os.replace(produced, dest)
+        except OSError:
+            dest = produced
+    return {"path": str(dest), "bytes": Path(dest).stat().st_size}
+
 _ENGINES = {
     "ytdlp": _engine_ytdlp,
     "aria2_rpc": _engine_aria2_rpc,
@@ -480,6 +576,10 @@ _ENGINES = {
     "curl_cffi": _engine_curl_cffi,
     "http": _engine_http,
     "ffmpeg_hls": _engine_ffmpeg_hls,
+    "you_get": _engine_you_get,
+    "wget2": _engine_wget2,
+    "axel": _engine_axel,
+    "nm3u8dlre": _engine_nm3u8dlre,
 }
 
 

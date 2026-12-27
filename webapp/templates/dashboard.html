@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard - Auto-Anime-Bot</title>
+<style>
+body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#0b0f19;color:#e6edf3;padding:1.5rem}
+h1{margin-top:0}
+.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.card{background:#131a2b;border:1px solid #1f2a44;border-radius:14px;padding:1rem}
+pre{background:#050810;border-radius:10px;padding:1rem;max-height:420px;overflow:auto;font-size:.8rem;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse}
+td,th{padding:.4rem;border-bottom:1px solid #1f2a44;text-align:left}
+.ok{color:#3fb950}.off{color:#f85149}
+</style>
+</head>
+<body>
+<h1>Owner dashboard</h1>
+<div class="grid">
+  <div class="card">
+    <h3>Engine availability</h3>
+    <table id="avail"><thead><tr><th>Engine</th><th>Status</th><th>Detail</th></tr></thead><tbody></tbody></table>
+  </div>
+  <div class="card">
+    <h3>Counts</h3>
+    <table id="counts"><tbody></tbody></table>
+  </div>
+</div>
+<div class="card" style="margin-top:1rem">
+  <h3>Live log</h3>
+  <pre id="log"></pre>
+</div>
+<script>
+async function load(){
+  const r=await fetch('/api/health');const d=await r.json();
+  const av=document.querySelector('#avail tbody');av.innerHTML='';
+  for(const [k,v] of Object.entries(d.engines)){const tr=document.createElement('tr');tr.innerHTML=`<td>${k}</td><td class="${v[0]?'ok':'off'}">${v[0]?'ready':'off'}</td><td>${v[1]}</td>`;av.appendChild(tr);}
+  const c=document.querySelector('#counts tbody');
+  c.innerHTML=`<tr><td>Anime sources</td><td>${d.anime_sources.length}</td></tr><tr><td>Manga sources</td><td>${d.manga_count}</td></tr><tr><td>Tube sources</td><td>${d.tube_count}</td></tr>`;
+}
+load();
+const ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws/logs');
+const log=document.getElementById('log');
+ws.onmessage=e=>{log.textContent+=e.data;log.scrollTop=log.scrollHeight;};
+</script>
+</body>
+</html>

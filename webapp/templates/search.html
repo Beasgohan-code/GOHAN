@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Search - Auto-Anime-Bot</title>
+<style>
+body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#0b0f19;color:#e6edf3;padding:1.5rem}
+input{padding:.7rem 1rem;border-radius:10px;border:1px solid #1f2a44;background:#131a2b;color:#e6edf3;width:min(480px,90vw)}
+button{padding:.7rem 1.2rem;border:0;border-radius:10px;background:#5865f2;color:#fff;font-weight:600;cursor:pointer;margin-left:.4rem}
+.results{margin-top:1.5rem;display:grid;gap:.8rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.card{background:#131a2b;border:1px solid #1f2a44;border-radius:12px;padding:1rem}
+</style>
+</head>
+<body>
+<h1>Search</h1>
+<div>
+  <input id="q" placeholder="Solo Leveling">
+  <button onclick="run('anime')">Anime</button>
+  <button onclick="run('manga')" style="background:#1f6feb">Manga</button>
+</div>
+<div id="results" class="results"></div>
+<script>
+async function run(kind){
+  const q=document.getElementById('q').value.trim();
+  if(!q) return;
+  const r=await fetch('/api/search/'+kind+'?q='+encodeURIComponent(q));
+  const d=await r.json();
+  const box=document.getElementById('results');box.innerHTML='';
+  (d.results||[]).forEach(x=>{
+    const c=document.createElement('div');c.className='card';
+    c.innerHTML=`<h3>${x.title||'?'}</h3><p>${x.source||x.url||''}</p>`;
+    box.appendChild(c);
+  });
+  if(!(d.results||[]).length) box.innerHTML='<div class="card">No results.</div>';
+}
+</script>
+</body>
+</html>

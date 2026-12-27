@@ -300,7 +300,7 @@ async def main() -> int:
     try:
         from autoanime.services import engines as _eng
         _eng.reset_stats()
-        check("engine layer imports", set(_eng.ENGINE_NAMES) == {"ytdlp", "aria2_rpc", "aria2_cli", "curl_cffi", "http", "ffmpeg_hls"})
+        check("engine layer imports", set(_eng.ENGINE_NAMES) == {"ytdlp", "aria2_rpc", "aria2_cli", "curl_cffi", "http", "ffmpeg_hls", "you_get", "wget2", "axel", "nm3u8dlre"})
         avail = _eng.availability()
         check("engine availability map", set(avail) == set(_eng.ENGINE_NAMES) and avail["http"][0] and avail["ytdlp"][0],
               ", ".join(f"{k}={'ok' if v[0] else 'off'}" for k, v in avail.items()))

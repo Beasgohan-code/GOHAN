@@ -348,8 +348,12 @@ Every job goes through one engine layer. It picks the best engine for the URL, t
 | `aria2_cli` | direct media, torrents | split connections with the `aria2c` binary (`ARIA2C`) |
 | `curl_cffi` | direct media | Chrome TLS impersonation for hosts that block plain clients |
 | `http` | direct media | plain HTTP stream with `Range` resume from a `.part` file |
+| `you_get` | tube pages, generic | you-get extractor for hosts yt-dlp misses |
+| `wget2` | direct media | Wget2 multi-connection download with resume |
+| `axel` | direct media | Axel multi-connection accelerator |
+| `nm3u8dlre` | HLS | N_m3u8DL-RE for encrypted / DASH streams |
 
-- Order: page URLs → `ytdlp` first; HLS → `ffmpeg_hls` first; direct media → `aria2_rpc`, `aria2_cli`, `curl_cffi`, `http`, `ytdlp`, `ffmpeg_hls`. Samples / `max_bytes` skip aria2 engines.
+- Order: page URLs → `ytdlp`, `you_get`; HLS → `ffmpeg_hls`, `nm3u8dlre`; direct media → `aria2_rpc`, `aria2_cli`, `curl_cffi`, `http`, `wget2`, `axel`, `you_get`, `ytdlp`, `ffmpeg_hls`, `nm3u8dlre`. Samples / `max_bytes` skip aria2, wget2, axel and you-get.
 - Override the order with `DOWNLOAD_ENGINES=aria2_cli,http` (optional).
 - `/engines` (admin) shows availability, win / fail counts, success rate, last error and the last winner, with Refresh and Test buttons. `/manage` → 🚀 Engines opens the same card.
 - Dockerfile installs `ffmpeg` and `aria2`; requirements notes list the engine packages and system tools.

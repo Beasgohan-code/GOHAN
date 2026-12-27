@@ -16,6 +16,7 @@ beautifulsoup4>=4.12.3
 lxml>=5.0.0
 loguru>=0.7.0
 curl_cffi>=0.7.0
+you-get>=0.4.1700
 pycryptodome>=3.20.0
 natsort>=8.4.0
 
@@ -40,3 +41,9 @@ feedparser>=6.0.11
 
 # Optional ffmpeg fallback when the system has no ffmpeg
 imageio-ffmpeg>=0.4.9
+
+# Web control panel
+fastapi>=0.110.0
+uvicorn>=0.27.0
+jinja2>=3.1.0
+websockets>=12.0

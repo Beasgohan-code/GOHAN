@@ -7,7 +7,7 @@ ENV PYTHONUNBUFFERED=1 \
 # ffmpeg (encoding + HLS engine), aria2 (aria2c CLI + RPC engines, torrents), fonts for posters.
 # Optional aria2 RPC daemon: run `aria2c --enable-rpc --rpc-listen-port=6800` and set ARIA2_RPC.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ffmpeg aria2 fonts-dejavu-core ca-certificates curl \
+        ffmpeg aria2 wget2 axel fonts-dejavu-core ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
