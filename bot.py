@@ -136,6 +136,17 @@ async def amain() -> None:
             if config.PORT:
                 _start_health_server(config.PORT)
 
+    if config.WEBAPP or config.PORT:
+        try:
+            import threading
+            import uvicorn
+            def _run_web():
+                uvicorn.run("webapp.main:app", host="0.0.0.0", port=config.PORT or 8080, log_level="info")
+            threading.Thread(target=_run_web, daemon=True).start()
+            log.info("web app started on :%s", config.PORT or 8080)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("web app not started: %s", exc)
+
     app = Client(
         "autoanime",
         api_id=config.API_ID,
