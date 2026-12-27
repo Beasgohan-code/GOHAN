@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Profile</title>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen p-6">
+  <div class="max-w-xl mx-auto">
+    <h1 class="text-2xl font-bold mb-4">Profile</h1>
+    <p>Telegram: @{{ user.username }} ({{ user.id }})</p>
+    <p class="mt-2">Name: {{ user.first_name }}</p>
+    <p class="mt-4"><a href="/logout" class="text-cyan-400">Sign out</a></p>
+  </div>
+</body>
+</html>
+PY
