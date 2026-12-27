@@ -85,7 +85,9 @@ def test_job_creation():
     client = TestClient(app)
     cookie = sign({"id": 1, "username": "u", "first_name": "T"})
     client.cookies.set("aab_session", cookie)
-    r = client.post("/api/jobs", json={"kind": "episode", "title": "Test", "url": "http://x"})
+    tok = "abc123"
+    client.cookies.set("csrftoken", tok)
+    r = client.post("/api/jobs", json={"kind": "episode", "title": "Test", "url": "http://x", "csrf_token": tok})
     assert r.status_code == 200
     assert r.json()["ok"] is True
 
@@ -96,7 +98,9 @@ def test_stars_payment_handler_mocked():
     client = TestClient(app)
     cookie = sign({"id": 1, "username": "u", "first_name": "T"})
     client.cookies.set("aab_session", cookie)
-    r = client.post("/api/premium/checkout")
+    tok = "abc123"
+    client.cookies.set("csrftoken", tok)
+    r = client.post("/api/premium/checkout", json={"csrf_token": tok})
     assert r.status_code == 200
     assert r.json()["ok"] is True
 
@@ -137,3 +141,22 @@ def test_owner_pages_redirect_normal_user():
     for path in ["/owner", "/owner/users", "/owner/sources", "/owner/payments", "/owner/logs"]:
         r = client.get(path)
         assert r.status_code in (302, 303, 401, 403)
+
+
+def test_csrf_check():
+    from webapp.csrf import check, issue
+    tok = issue()
+    assert check(tok, tok) is True
+    assert check("bad", tok) is False
+    assert check(None, tok) is False
+
+
+def test_sse_event_generator():
+    import asyncio
+    from webapp.main import _sse_jobs
+    async def run():
+        gen = _sse_jobs()
+        first = await gen.__anext__()
+        return first
+    out = asyncio.run(run())
+    assert "event: jobs" in out

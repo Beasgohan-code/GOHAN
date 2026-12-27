@@ -13,9 +13,11 @@ from pathlib import Path
 import config
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi import Cookie
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from webapp.session import sign, COOKIE_NAME, verify as verify_session
 from webapp.auth import verify_telegram_login, current_user, require_login, require_owner_login
+from webapp.csrf import issue as csrf_issue, check as csrf_check
+from webapp.ratelimit import limiter
 from fastapi.templating import Jinja2Templates
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -217,6 +219,9 @@ async def login_page(request: Request):
 
 @app.get("/auth/telegram/callback")
 async def telegram_callback(request: Request):
+    ip = request.client.host if request.client else "x"
+    if not limiter.allow("login:"+ip, 10, 60):
+        raise HTTPException(status_code=429, detail="Too many attempts")
     data = dict(request.query_params)
     user = verify_telegram_login(data)
     if not user:
@@ -230,6 +235,7 @@ async def telegram_callback(request: Request):
     token = sign({"id": user["id"], "username": user["username"], "first_name": user["first_name"]})
     resp = RedirectResponse(url="/profile", status_code=302)
     resp.set_cookie(COOKIE_NAME, token, httponly=True, samesite="lax")
+    resp.set_cookie("csrftoken", csrf_issue(), samesite="lax")
     return resp
 
 
@@ -249,10 +255,10 @@ async def profile(request: Request):
 # --------------------------------------------------------------------------- user search
 @app.get("/api/search", dependencies=[])  # session checked below
 async def api_search(request: Request, q: str = "", kind: str = "anime"):
-    try:
-        require_login(request)
-    except HTTPException:
-        raise
+    user = require_login(request)
+    if not limiter.allow("search:"+str(user["id"]), 30, 60):
+        raise HTTPException(status_code=429, detail="Too many searches")
+
     q = (q or "").strip()
     if not q:
         return {"results": []}
@@ -285,7 +291,12 @@ async def api_search(request: Request, q: str = "", kind: str = "anime"):
 @app.post("/api/jobs")
 async def create_job(request: Request):
     user = require_login(request)
+    if not limiter.allow("jobs:"+str(user["id"]), 20, 60):
+        raise HTTPException(status_code=429, detail="Too many jobs")
     body = await request.json()
+    ct = request.cookies.get("csrftoken")
+    if not csrf_check(body.get("csrf_token"), ct):
+        raise HTTPException(status_code=403, detail="Bad CSRF token")
     from autoanime.services.jobs import Job, JobManager
     job = Job(kind=body.get("kind", "episode"), user_id=int(user["id"]),
               chat_id=int(user["id"]), title=str(body.get("title") or "Job"),
@@ -374,7 +385,14 @@ async def pricing(request: Request):
 @app.post("/api/premium/checkout")
 async def premium_checkout(request: Request):
     user = require_login(request)
-    # Ask the bot to send an XTR invoice; here we just record intent.
+    body = {}
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    ct = request.cookies.get("csrftoken")
+    if not csrf_check(body.get("csrf_token"), ct):
+        raise HTTPException(status_code=403, detail="Bad CSRF token")
     return {"ok": True, "user_id": user["id"], "price_stars": config.PREMIUM_PRICE_STARS}
 
 
@@ -404,7 +422,11 @@ async def favorites_page(request: Request):
 @app.get("/title/{source}/{title_id}", response_class=HTMLResponse)
 async def title_page(request: Request, source: str, title_id: str):
     user = require_login(request)
-    return templates.TemplateResponse(request, "index.html", {"user": user, "jobs_done": 0})
+    csrf = request.cookies.get("csrftoken") or csrf_issue()
+    resp = templates.TemplateResponse(request, "title.html", {"user": user, "source": source, "title_id": title_id, "title": title_id, "csrf_token": csrf})
+    if not request.cookies.get("csrftoken"):
+        resp.set_cookie("csrftoken", csrf, samesite="lax")
+    return resp
 
 
 @app.get("/pricing", response_class=HTMLResponse)
@@ -435,3 +457,46 @@ async def owner_payments_page(request: Request):
 async def owner_logs_page_html(request: Request):
     user = require_owner_login(request)
     return templates.TemplateResponse(request, "owner_logs.html", {"user": user})
+
+
+@app.exception_handler(404)
+async def not_found(request, exc):
+    return templates.TemplateResponse(request, "error.html", {"code": 404, "message": "Not found"}, status_code=404)
+
+
+@app.exception_handler(500)
+async def server_error(request, exc):
+    return templates.TemplateResponse(request, "error.html", {"code": 500, "message": "Server error"}, status_code=500)
+
+
+@app.exception_handler(429)
+async def too_many(request, exc):
+    return templates.TemplateResponse(request, "error.html", {"code": 429, "message": "Too many requests"}, status_code=429)
+
+
+async def _sse_logs():
+    import asyncio
+    import json
+    while True:
+        yield "event: log\ndata: " + json.dumps({"line": "heartbeat"}) + "\n\n"
+        await asyncio.sleep(2)
+
+
+async def _sse_jobs():
+    import asyncio
+    import json
+    while True:
+        yield "event: jobs\ndata: " + json.dumps({"jobs": []}) + "\n\n"
+        await asyncio.sleep(2)
+
+
+@app.get("/owner/logs/stream")
+async def owner_logs_stream(request: Request):
+    require_owner_login(request)
+    return StreamingResponse(_sse_logs(), media_type="text/event-stream")
+
+
+@app.get("/jobs/stream")
+async def jobs_stream(request: Request):
+    require_login(request)
+    return StreamingResponse(_sse_jobs(), media_type="text/event-stream")

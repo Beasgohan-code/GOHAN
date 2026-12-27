@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Title{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-2">{{ title }}</h1>
+<p class="text-gray-400 mb-4">{{ source }} / {{ title_id }}</p>
+<div class="bg-gray-800 rounded p-4 mb-4">
+  <p class="text-sm">Synopsis not loaded in this build.</p>
+  <form method="post" action="/api/jobs" class="mt-4" onsubmit="return submitJob(event)">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" id="job_title" value="{{ title }}">
+    <label class="text-sm">Quality</label>
+    <select id="quality" class="bg-gray-700 rounded px-2 py-1">
+      <option>720p</option><option>1080p</option><option>4K</option>
+    </select>
+    <button class="ml-2 bg-cyan-600 px-3 py-1 rounded">Download</button>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function submitJob(ev){ ev.preventDefault();
+  const csrf = document.cookie.split('; ').find(r=>r.startsWith('csrftoken='))?.split('=')[1]||'';
+  const res = await fetch('/api/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'episode',title:document.getElementById('job_title').value,url:'',csrf_token:csrf})});
+  alert(res.ok ? 'Job queued' : 'Error');
+  return false;
+}
+</script>
+{% endblock %}
