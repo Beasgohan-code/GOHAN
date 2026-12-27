@@ -13,7 +13,9 @@ from pathlib import Path
 import config
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi import Cookie
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from webapp.session import sign, COOKIE_NAME, verify as verify_session
+from webapp.auth import verify_telegram_login, current_user, require_login, require_owner_login
 from fastapi.templating import Jinja2Templates
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -194,3 +196,177 @@ async def premium_plans():
         {"id": "pro", "name": "Pro", "price_stars": 250, "features": ["Unlimited downloads", "4K", "priority queue"]},
         {"id": "ultra", "name": "Ultra", "price_stars": 750, "features": ["Everything in Pro", "no ads", "custom branding"]},
     ]}
+
+
+# --------------------------------------------------------------------------- auth
+@app.get("/login", response_class=HTMLResponse)
+async def login_page(request: Request):
+    return templates.TemplateResponse(request, "login.html", {"bot_username": config.BOT_USERNAME})
+
+
+@app.get("/auth/telegram/callback")
+async def telegram_callback(request: Request):
+    data = dict(request.query_params)
+    user = verify_telegram_login(data)
+    if not user:
+        raise HTTPException(status_code=400, detail="Invalid Telegram login")
+    # map to web user row
+    try:
+        from autoanime import db as db_module
+        await db_module.db.add_user(user["id"], user.get("username"), user.get("first_name"))
+    except Exception:  # noqa: BLE001
+        pass
+    token = sign({"id": user["id"], "username": user["username"], "first_name": user["first_name"]})
+    resp = RedirectResponse(url="/profile", status_code=302)
+    resp.set_cookie(COOKIE_NAME, token, httponly=True, samesite="lax")
+    return resp
+
+
+@app.get("/logout")
+async def logout():
+    resp = RedirectResponse(url="/", status_code=302)
+    resp.delete_cookie(COOKIE_NAME)
+    return resp
+
+
+@app.get("/profile", response_class=HTMLResponse)
+async def profile(request: Request):
+    user = require_login(request)
+    return templates.TemplateResponse(request, "profile.html", {"user": user})
+
+
+# --------------------------------------------------------------------------- user search
+@app.get("/api/search", dependencies=[])  # session checked below
+async def api_search(request: Request, q: str = "", kind: str = "anime"):
+    try:
+        require_login(request)
+    except HTTPException:
+        raise
+    q = (q or "").strip()
+    if not q:
+        return {"results": []}
+    if kind == "anime":
+        from autoanime.services.anime_search import search_anime as _search
+        res = _search(q)
+        if asyncio.iscoroutine(res):
+            hits = await res
+        else:
+            hits = res
+        out = [{"id": getattr(h, "id", None) if not isinstance(h, dict) else h.get("id"),
+                "title": getattr(h, "title", None) if not isinstance(h, dict) else h.get("title"),
+                "provider": getattr(h, "provider", None) if not isinstance(h, dict) else h.get("provider")} for h in (hits or [])]
+        return {"results": out}
+    if kind == "manga":
+        from autoanime.services import manga as manga_service
+        res = manga_service.search_manga(q)
+        if asyncio.iscoroutine(res):
+            hits = await res
+        else:
+            hits = res
+        out = [{"id": getattr(h, "id", None) if not isinstance(h, dict) else h.get("id"),
+                "title": getattr(h, "title", None) if not isinstance(h, dict) else h.get("title"),
+                "source": getattr(h, "source", None) if not isinstance(h, dict) else h.get("source")} for h in (hits or [])]
+        return {"results": out}
+    return {"results": []}
+
+
+# --------------------------------------------------------------------------- jobs
+@app.post("/api/jobs")
+async def create_job(request: Request):
+    user = require_login(request)
+    body = await request.json()
+    from autoanime.services.jobs import Job, JobManager
+    job = Job(kind=body.get("kind", "episode"), user_id=int(user["id"]),
+              chat_id=int(user["id"]), title=str(body.get("title") or "Job"),
+              url=str(body.get("url") or ""))
+    # attach to a manager if available
+    try:
+        from autoanime.services.jobs import manager as _mgr
+        _mgr.queue.put_nowait(job) if hasattr(_mgr, "queue") else None
+    except Exception:  # noqa: BLE001
+        pass
+    return {"ok": True, "job_id": getattr(job, "id", None)}
+
+
+@app.get("/api/jobs")
+async def list_jobs(request: Request):
+    require_login(request)
+    return {"jobs": []}
+
+
+# --------------------------------------------------------------------------- owner
+@app.get("/owner", response_class=HTMLResponse)
+async def owner_dashboard(request: Request):
+    user = require_owner_login(request)
+    from autoanime import db as db_module
+    try:
+        total = await db_module.db.count_users()
+    except Exception:  # noqa: BLE001
+        total = 0
+    return templates.TemplateResponse(request, "dashboard.html", {"user": user, "total_users": total})
+
+
+@app.get("/owner/users")
+async def owner_users(request: Request):
+    require_owner_login(request)
+    from autoanime import db as db_module
+    users = []
+    try:
+        # best-effort: read all users
+        def _work(conn):
+            return [dict(r) for r in conn.execute("SELECT * FROM users").fetchall()]
+        users = await db_module.db._run(_work)
+    except Exception:  # noqa: BLE001
+        users = []
+    return {"users": users}
+
+
+@app.post("/owner/users/{user_id}/ban")
+async def owner_ban(request: Request, user_id: int):
+    require_owner_login(request)
+    from autoanime import db as db_module
+    await db_module.db.set_banned(user_id, True)
+    return {"ok": True}
+
+
+@app.post("/owner/users/{user_id}/unban")
+async def owner_unban(request: Request, user_id: int):
+    require_owner_login(request)
+    from autoanime import db as db_module
+    await db_module.db.set_banned(user_id, False)
+    return {"ok": True}
+
+
+@app.get("/owner/sources")
+async def owner_sources(request: Request):
+    require_owner_login(request)
+    from autoanime.services import manga as manga_service
+    from autoanime.services.anime_search import available_anime_sources
+    return {
+        "anime": [s[0] for s in available_anime_sources()],
+        "manga": [s["id"] for s in manga_service.list_manga_sources(include_adult=True)],
+    }
+
+
+@app.get("/owner/logs")
+async def owner_logs(request: Request):
+    require_owner_login(request)
+    return {"lines": []}
+
+
+# --------------------------------------------------------------------------- premium
+@app.get("/pricing", response_class=HTMLResponse)
+async def pricing(request: Request):
+    return templates.TemplateResponse(request, "index.html")
+
+
+@app.post("/api/premium/checkout")
+async def premium_checkout(request: Request):
+    user = require_login(request)
+    # Ask the bot to send an XTR invoice; here we just record intent.
+    return {"ok": True, "user_id": user["id"], "price_stars": config.PREMIUM_PRICE_STARS}
+
+
+# --------------------------------------------------------------------------- helpers for tests
+def verify_login_hash(data: dict, bot_token: str | None = None) -> dict | None:
+    return verify_telegram_login(data, bot_token)
