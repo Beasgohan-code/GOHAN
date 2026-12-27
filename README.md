@@ -681,3 +681,9 @@ For **Render / Koyeb / Railway / Heroku**: set `PORT` (e.g. `8080`) so the healt
 License texts and third-party notices: [LICENSES/NOTICE](LICENSES/NOTICE).
 
 > Use it responsibly. Respect the laws of your country, content rights and Telegram's Terms of Service.
+
+
+## 🌐 Pass 8 — web app (Render)
+Pages: `/`, `/login`, `/search`, `/title/{source}/{id}`, `/jobs`, `/history`, `/favorites`, `/pricing`, `/profile`, `/owner`, `/owner/users`, `/owner/sources`, `/owner/payments`, `/owner/logs`.
+Env vars: `WEBAPP=1`, `PORT`, `WEB_SECRET`, `PREMIUM_PRICE_STARS`, `FREE_DAILY_DOWNLOADS`, `FREE_MAX_QUALITY`, `PREMIUM_DAILY_DOWNLOADS`, `PREMIUM_MAX_QUALITY`, `OWNER_ID`, `BOT_USERNAME`.
+Render: use render.yaml or set start command `python bot.py` and env vars above.
