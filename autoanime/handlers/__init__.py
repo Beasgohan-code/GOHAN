@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from autoanime.handlers import admin, anime, callbacks, channels, manga, ongoing, posters, start, tube
+from autoanime.handlers import admin, anime, callbacks, channels, manga, ongoing, payments, posters, start, tube
 from autoanime.handlers.state import PENDING
 
 log = logging.getLogger("autoanime.handlers")
@@ -47,6 +47,7 @@ def _command_map():
         "restart": admin.restart_cmd,
         "cancel": admin.cancel_cmd,
         "engines": admin.engines_cmd,
+        "premium": payments.premium_cmd,
         # pass 4: channels, favorites, force-sub, poster channels
         "setmap": channels.setmap_cmd,
         "maplist": channels.maplist_cmd,
@@ -127,6 +128,14 @@ def register(app) -> None:
     app.add_handler(MessageHandler(_command_dispatcher, filters.command(cmd_names)))
     app.add_handler(MessageHandler(_text_router, filters.text & filters.private & ~filters.via_bot))
     app.add_handler(CallbackQueryHandler(callbacks.callback_router))
+    try:
+        from wzgram.handlers import PreCheckoutQueryHandler
+        app.add_handler(PreCheckoutQueryHandler(payments.pre_checkout_handler))
+    except Exception as exc:  # noqa: BLE001
+        log.debug("pre-checkout handler unavailable: %s", exc)
+    app.add_handler(MessageHandler(payments.successful_payment_handler, filters.successful_payment))
+    refunded_filter = filters.create(lambda _, __, m: bool(getattr(m, "refunded_payment", None)))
+    app.add_handler(MessageHandler(payments.refunded_payment_handler, refunded_filter))
     # Join-request capture only when the client library exposes it (optional).
     try:
         import wzgram.handlers as wh
