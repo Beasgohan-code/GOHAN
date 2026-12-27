@@ -91,6 +91,10 @@ DEFAULT_QUALITY = _get("DEFAULT_QUALITY", "720p")
 FFMPEG = _get("FFMPEG", "ffmpeg")
 FFPROBE = _get("FFPROBE", "ffprobe")
 ARIA2C = _get("ARIA2C", "aria2c")
+ARIA2_RPC = _get("ARIA2_RPC", "")                          # e.g. http://127.0.0.1:6800/jsonrpc
+ARIA2_SECRET = _get("ARIA2_SECRET", "")                     # aria2 --rpc-secret
+ARIA2_MAX_CONN = _int("ARIA2_MAX_CONN", 16)                # split connections for aria2
+DOWNLOAD_ENGINES = _get("DOWNLOAD_ENGINES", "")             # optional preferred order, e.g. "aria2_cli,http"
 FFMPEG_THREADS = _int("FFMPEG_THREADS", 0)      # 0 = ffmpeg decides
 CRF_OFFSET = _int("CRF_OFFSET", 0)              # + raises CRF (smaller files)
 FFMPEG_PRESET = _get("FFMPEG_PRESET", "")        # empty = per-profile default

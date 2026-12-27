@@ -71,19 +71,55 @@ class FlameComicsWebs(Scraper):
             "title": f"Chapter {card['chapter']}",
             "url": f"{data['url']}/{card['token']}",
             "token": card['token'],
-            "images": card['images'],
+            "images": card.get('images') or {},
             "sid": card['series_id'],
             "manga_title": data['title'],
             "poster": data['poster'] if 'poster' in data else None,
         })
       return chapters_list[(page - 1) * 60:page * 60] if page != 1 else chapters_list
     async def get_pictures(self, data, url=None):
+      # resolve_pages calls get_pictures(chapter_url, legacy_data) while older
+      # callers pass (data, url) — accept either order.
+      legacy = data if isinstance(data, dict) else (url if isinstance(url, dict) else {})
+      page_url = data if isinstance(data, str) and data.startswith("http") else (
+        url if isinstance(url, str) and url.startswith("http") else "")
+      # legacy: chapter objects carried the image map inline
       try:
+        if isinstance(legacy.get('images'), dict) and legacy['images']:
+          sid = legacy.get('sid') or legacy.get('series_id')
+          return [
+            self.page_image.format(token=legacy['token'], id=sid, name=str(img["name"]))
+            for img in legacy['images'].values()
+          ]
+      except Exception:
+        pass
+      # 2026: fetch the chapter page and read __NEXT_DATA__.props.pageProps.chapter
+      chap_url = page_url
+      if not chap_url and legacy.get('token'):
+        chap_url = f"{self.url}/series/{legacy.get('sid') or legacy.get('series_id')}/{legacy['token']}"
+      if not chap_url:
+        return []
+      try:
+        content = await self.get(chap_url, headers=self.headers)
+        if not content:
+          return []
+        bs = BeautifulSoup(content, "html.parser")
+        container = bs.find("script", {"id": "__NEXT_DATA__"})
+        if not container:
+          return []
+        pp = json.loads(container.text.strip()).get('props', {}).get('pageProps', {})
+        chapter = pp.get('chapter') or {}
+        images = chapter.get('images') or {}
+        sid = chapter.get('series_id') or legacy.get('sid')
+        token = pp.get('token') or legacy.get('token')
+        if not images or not sid or not token:
+          return []
         return [
-          self.page_image.format(token=data['token'], id=data['sid'], name=str(img["name"]))
-          for img in data['images'].values()
+          self.page_image.format(token=token, id=sid, name=str(img["name"]))
+          for img in images.values() if isinstance(img, dict) and img.get("name")
         ]
-      except:
+      except Exception as exc:
+        logger.warning(f"[flamecomics] get_pictures: {exc}")
         return []
     async def get_updates(self):
         return []

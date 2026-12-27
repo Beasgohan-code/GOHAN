@@ -15,7 +15,7 @@ log = logging.getLogger("autoanime.anime")
 # (search -> episodes -> resolve streams). animegg was re-enabled in pass 3:
 # its host answers and resolves 12 episodes / 4 streams again.
 ANIME_SOURCES = [
-    "hianime", "anikoto", "animesalt", "animegg",
+    "hianime", "anikoto", "animesalt", "animegg", "aniwave",
 ]
 
 

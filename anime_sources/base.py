@@ -55,6 +55,7 @@ class Stream:
     quality: str = "auto"      # "1080", "720", … or "auto"
     audio: str = "sub"         # "sub" (JP + subs) or "dub"
     headers: dict = field(default_factory=dict)
+    subtitles: list = field(default_factory=list)   # optional caption URLs
 
 
 @dataclass

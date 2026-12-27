@@ -25,7 +25,14 @@ telethon>=1.36.0
 # Poster engine / thumbnails
 Pillow>=10.0.0
 
-# Video-tube downloads (direct mp4/m3u8 + generic extractors)
+# Download engines (autoanime/services/engines.py):
+#   yt-dlp        pip (below)                — tube pages, generic extractors
+#   curl_cffi     pip (above)                — direct media with Chrome impersonation
+#   http          pip httpx                  — plain range-resume stream
+#   ffmpeg_hls    system ffmpeg              — HLS / m3u8 streams
+#   aria2_cli     system aria2 (aria2c)      — split-connection CLI downloads
+#   aria2_rpc     system aria2 daemon + ARIA2_RPC — split-connection JSON-RPC downloads
+# Install aria2 in the image: apt-get install -y aria2  (already in Dockerfile)
 yt-dlp>=2025.1.1
 
 # Ongoing tracker (RSS feeds)

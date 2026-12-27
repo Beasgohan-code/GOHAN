@@ -46,6 +46,7 @@ def _command_map():
         "autodel": admin.autodel_cmd,
         "restart": admin.restart_cmd,
         "cancel": admin.cancel_cmd,
+        "engines": admin.engines_cmd,
         # pass 4: channels, favorites, force-sub, poster channels
         "setmap": channels.setmap_cmd,
         "maplist": channels.maplist_cmd,

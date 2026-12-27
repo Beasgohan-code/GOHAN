@@ -132,41 +132,65 @@ def download_tube(url: str, workdir, progress_q=None, *, resolved: ResolvedStrea
         elif status == "error":
             put({"error": "yt-dlp download error"})
 
+    from autoanime.services import engines
+
+    target = res.stream_url
+    ytdlp_err = ""
     try:
         import yt_dlp
     except Exception as exc:  # noqa: BLE001
-        err = f"yt-dlp is not installed: {exc}"
-        put({"error": err})
-        return {"ok": False, "error": err}
+        yt_dlp = None
+        ytdlp_err = f"yt-dlp is not installed: {exc}"
+        engines.record("ytdlp", False, ytdlp_err)
+    if yt_dlp is not None:
+        put({"status": f"Resolving with yt-dlp ({res.source or 'generic'})…", "percent": "0%"})
+        try:
+            with yt_dlp.YoutubeDL(_ydl_options(workdir, headers, hook, sample_secs=sample_secs)) as ydl:
+                ydl.extract_info(target, download=True)
+        except Exception as exc:  # noqa: BLE001
+            if cancelled["flag"]:
+                # health-check sample: stopped on purpose after max_bytes
+                parts = [p for p in workdir.rglob("*") if p.is_file() and p.stat().st_size > 0]
+                parts.sort(key=lambda p: p.stat().st_size, reverse=True)
+                if parts:
+                    engines.record("ytdlp", True)
+                    put({"engine": "ytdlp", "finished": True, "filename": str(parts[0]), "percent": "100%",
+                         "status": "Sample block downloaded"})
+                    return {"ok": True, "file": str(parts[0]), "partial": True, "engine": "ytdlp",
+                            "bytes": parts[0].stat().st_size, "resolved": res.as_dict()}
+                ytdlp_err = f"yt-dlp failed: {str(exc)[:280]}"
+                engines.record("ytdlp", False, ytdlp_err)
+            else:
+                ytdlp_err = f"yt-dlp failed: {str(exc)[:280]}"
+                engines.record("ytdlp", False, ytdlp_err)
+                log.warning("tube yt-dlp failed for %s: %s — trying fallback engines", url[:80], exc)
+        else:
+            path = _find_video(workdir)
+            if path:
+                engines.record("ytdlp", True)
+                put({"engine": "ytdlp", "status": "Download complete",
+                     "finished": True, "filename": path, "percent": "100%"})
+                return {"ok": True, "file": path, "bytes": Path(path).stat().st_size,
+                        "engine": "ytdlp", "resolved": res.as_dict()}
+            ytdlp_err = "yt-dlp finished but no video file was found"
+            engines.record("ytdlp", False, ytdlp_err)
 
-    target = res.stream_url
-    put({"status": f"Resolving with yt-dlp ({res.source or 'generic'})…", "percent": "0%"})
+    # fallback: engine layer on the resolved stream URL (curl_cffi / HTTP / FFmpeg / aria2 / yt-dlp retry)
+    filename = "source" + engines.guess_ext(target, ".mkv" if engines.is_hls(target) else ".mp4")
     try:
-        with yt_dlp.YoutubeDL(_ydl_options(workdir, headers, hook, sample_secs=sample_secs)) as ydl:
-            ydl.extract_info(target, download=True)
+        fb = engines.download(
+            target, workdir, filename, headers=headers, progress_q=progress_q,
+            sample_secs=sample_secs, max_bytes=max_bytes, kind="tube", label=res.title or url,
+        )
     except Exception as exc:  # noqa: BLE001
-        if not cancelled["flag"]:
-            err = f"yt-dlp failed: {str(exc)[:280]}"
-            put({"error": err})
-            return {"ok": False, "error": err, "resolved": res.as_dict()}
-        # health-check sample: stopped on purpose after max_bytes
-        parts = [p for p in workdir.rglob("*") if p.is_file() and p.stat().st_size > 0]
-        parts.sort(key=lambda p: p.stat().st_size, reverse=True)
-        if parts:
-            put({"finished": True, "filename": str(parts[0]), "percent": "100%", "status": "Sample block downloaded"})
-            return {"ok": True, "file": str(parts[0]), "partial": True, "bytes": parts[0].stat().st_size,
-                    "resolved": res.as_dict()}
-        err = f"yt-dlp failed: {str(exc)[:280]}"
+        err = f"{ytdlp_err + '; ' if ytdlp_err else ''}fallback engines failed: {exc}"[:400]
         put({"error": err})
         return {"ok": False, "error": err, "resolved": res.as_dict()}
-
-    path = _find_video(workdir)
-    if not path:
-        err = "yt-dlp finished but no video file was found"
-        put({"error": err})
-        return {"ok": False, "error": err, "resolved": res.as_dict()}
-    put({"finished": True, "filename": path, "percent": "100%", "status": "Download complete"})
-    return {"ok": True, "file": path, "bytes": Path(path).stat().st_size, "resolved": res.as_dict()}
+    path = fb["path"]
+    put({"finished": True, "filename": path, "percent": "100%", "status": "Download complete",
+         "engine": fb["engine"]})
+    return {"ok": True, "file": path, "bytes": Path(path).stat().st_size if Path(path).exists() else 0,
+            "engine": fb["engine"], "partial": bool(fb.get("partial")), "resolved": res.as_dict()}
 
 
 __all__ = [

@@ -39,6 +39,13 @@ db = db_module.db
 VIDEO_EXTS = (".mkv", ".mp4", ".m4v", ".ts", ".webm", ".avi")
 
 
+def _engine_label(name: str | None) -> str:
+    if not name:
+        return "auto"
+    from autoanime.services.engines import ENGINE_LABELS
+    return ENGINE_LABELS.get(str(name), str(name))
+
+
 def cards_simple_warning(detail: str) -> str:
     return (
         "<h3>⚠️ User session needed</h3>"
@@ -93,6 +100,8 @@ def _drain_dl(q: "queue.Queue", state: dict) -> None:
             state["percent"] = 100.0
         if ev.get("error"):
             state["error"] = str(ev["error"])
+        if ev.get("engine"):
+            state["engine"] = str(ev["engine"])
 
 
 def _drain_enc(q: "queue.Queue", state: dict) -> None:
@@ -212,7 +221,8 @@ class JobManager:
         from anime_sources import download_provider_episode
 
         dl_q: "queue.Queue" = queue.Queue()
-        state = {"percent": 0.0, "status": "Starting download…", "speed": "", "file": None, "error": None}
+        state = {"percent": 0.0, "status": "Starting download…", "speed": "", "file": None,
+                 "error": None, "engine": ""}
         loop = asyncio.get_running_loop()
 
         def worker():
@@ -233,7 +243,8 @@ class JobManager:
             html = self._progress_html(
                 job, state["status"], state["percent"],
                 [("📥 Download", f"{progress_bar(state['percent'])} {state['percent']:.0f}%"),
-                 ("⚡ Speed", state["speed"] or "—")],
+                 ("⚡ Speed", state["speed"] or "—"),
+                 ("🚚 Engine", _engine_label(state.get("engine")))],
             )
             await panel.update(html)
             await asyncio.sleep(0.6)
@@ -244,14 +255,17 @@ class JobManager:
         path = state.get("file") if state.get("file") and Path(state["file"]).exists() else _find_video(workdir)
         if not path:
             raise RuntimeError("Download finished but no video file was found")
-        return str(path), {"percent": 100.0}
+        engine = state.get("engine") or "unknown"
+        log.info("download engine winner for %s: %s", job.title, engine)
+        return str(path), {"percent": 100.0, "engine": engine}
 
     async def _acquire_tube(self, job: Job, workdir: Path, panel: LivePanel) -> str:
         """Tube path: resolve video page → yt-dlp download (site scraper or generic)."""
         from autoanime.services import tube as tube_service
 
         dl_q: "queue.Queue" = queue.Queue()
-        state = {"percent": 0.0, "status": "Resolving tube stream…", "speed": "", "file": None, "error": None}
+        state = {"percent": 0.0, "status": "Resolving tube stream…", "speed": "", "file": None,
+                 "error": None, "engine": ""}
         loop = asyncio.get_running_loop()
 
         def worker():
@@ -270,22 +284,25 @@ class JobManager:
             _drain_dl(dl_q, state)
             html = self._progress_html(
                 job, state["status"], state["percent"],
-                [("📥 yt-dlp", f"{progress_bar(state['percent'])} {state['percent']:.0f}%"),
+                [("📥 Download", f"{progress_bar(state['percent'])} {state['percent']:.0f}%"),
                  ("⚡ Speed", state["speed"] or "—"),
-                 ("🌐 Tube", tube_service.source_name(job.source) if job.source else "generic yt-dlp")],
+                 ("🚚 Engine", _engine_label(state.get("engine"))),
+                 ("🌐 Tube", tube_service.source_name(job.source) if job.source else "generic")],
             )
             await panel.update(html)
             await asyncio.sleep(0.6)
         _drain_dl(dl_q, state)
         res = await future
         if not res.get("ok"):
-            raise RuntimeError(state.get("error") or res.get("error") or "yt-dlp download failed")
+            raise RuntimeError(state.get("error") or res.get("error") or "video download failed")
         path = res.get("file") or state.get("file") or _find_video(workdir)
         if not path or not Path(path).exists():
             path = _find_video(workdir)
         if not path:
-            raise RuntimeError("yt-dlp finished but no video file was found")
-        return str(path)
+            raise RuntimeError("Download finished but no video file was found")
+        engine = res.get("engine") or state.get("engine") or "ytdlp"
+        log.info("download engine winner for %s: %s", job.title, engine)
+        return str(path), engine
 
     async def _acquire_torrent(self, job: Job, workdir: Path, panel: LivePanel) -> str:
         state = {"percent": 0.0, "status": "Starting torrent…", "speed": "", "file": None, "error": None}
@@ -521,7 +538,8 @@ class JobManager:
                     [("📤 Upload", f"{progress_bar(up_state['percent'])} {up_state['percent']:.0f}%"),
                      ("📦 Uploaded", f"{uploaded_count}/{len(good)} files"),
                      ("💾 Size", human_size(e["size"])),
-                     ("🚚 Mode", mode_line)],
+                     ("🚚 Mode", mode_line),
+                     ("⚙️ Download engine", _engine_label(job.extra.get("engine")))],
                 ))
                 await asyncio.sleep(1.5)
             try:
@@ -660,9 +678,10 @@ class JobManager:
         summary = " · ".join(
             f"{f['label']}: {human_size(f.get('size'))}" for f in file_rows if f.get("ok")
         )
+        engine_line = f"engine: {_engine_label(job.extra.get('engine'))}"
         log_html = (
             f"<h3>✅ Uploaded</h3><p><b>{escape(job.title)}</b> — S{escape(job.season)} E{escape(job.episode)}</p>"
-            f"<blockquote>{escape(summary)}</blockquote>"
+            f"<blockquote>{escape(summary)}<br/>{escape(engine_line)}</blockquote>"
         )
         log_targets = []
         if config.LOG_CHANNEL and int(config.LOG_CHANNEL) not in (int(job.chat_id), int(store_chat or 0)):
@@ -710,10 +729,13 @@ class JobManager:
                 try:
                     if job.kind == "torrent":
                         source_file = await self._acquire_torrent(job, workdir, panel)
+                        job.extra["engine"] = "aria2_cli (torrent)"
                     elif job.kind == "tube":
-                        source_file = await self._acquire_tube(job, workdir, panel)
+                        source_file, eng = await self._acquire_tube(job, workdir, panel)
+                        job.extra["engine"] = eng
                     else:
-                        source_file, _ = await self._acquire_stream(job, workdir, panel)
+                        source_file, acq = await self._acquire_stream(job, workdir, panel)
+                        job.extra["engine"] = acq.get("engine") or "unknown"
                     last_exc = None
                     break
                 except Exception as exc:  # noqa: BLE001

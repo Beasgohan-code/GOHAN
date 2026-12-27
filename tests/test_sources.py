@@ -4,11 +4,12 @@ from autoanime.services import manga as manga_service
 
 
 EXPECTED_MANGA = {
+    "flamecomics", "vortexscans",
     "demonicscans", "kingofshojo", "mangadass", "mangadistrict", "manhadna",
     "mangakatana", "mangaread", "manhuaplus", "mgeko", "manhwatop",
     "imhentai", "asmhentai", "hentaifox", "allporncomic", "pornhwaz",
 }
-EXPECTED_ANIME = ["hianime", "anikoto", "animesalt", "animegg"]
+EXPECTED_ANIME = ["hianime", "anikoto", "animesalt", "animegg", "aniwave"]
 
 
 def test_manga_registry_only_healthy_sources():

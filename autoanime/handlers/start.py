@@ -48,6 +48,7 @@ HELP_COMMANDS = [
     ("ping", "Check bot latency"),
     ("restart", "Restart the bot (owner)"),
     ("about", "About and credits"),
+    ("engines", "Download engine health and fallback stats (admin)"),
     ("favorites", "Your saved anime (❤ on any episode list)"),
     ("cancel", "Cancel the current prompt or broadcast"),
     ("setmap <channel> <anime>", "Send an anime's episodes to its own channel (admin)"),

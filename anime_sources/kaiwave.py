@@ -166,7 +166,7 @@ class KaiWaveSource(BaseProvider):
         if session is not None:
             try:
                 resp = session.get(url, headers=headers, params=params,
-                                   timeout=(6, 20), impersonate="chrome124")
+                                   timeout=(6, 20), impersonate="chrome131")
                 resp.raise_for_status()
                 if looks_like_challenge(resp.text[:4000]):
                     raise SourceError(f"Cloudflare challenge on {url.split('/')[2]}")
@@ -341,10 +341,16 @@ class KaiWaveSource(BaseProvider):
                 continue
             seen.add(key)
             uniq.append(st)
+        subs = []
+        for st in uniq:
+            for sub in (getattr(st, "subtitles", None) or []):
+                if sub and sub not in subs:
+                    subs.append(sub)
         return ResolvedEpisode(
             title=slug.replace("-", " ").strip().title(),
             ep_num=num,
             streams=uniq,
+            subtitles=subs,
         )
 
     @staticmethod
@@ -352,8 +358,12 @@ class KaiWaveSource(BaseProvider):
         soup = BeautifulSoup(markup or "", "html.parser")
         servers = []
         for li in soup.find_all("li"):
-            a = li.find("a", attrs={"data-link-id": True})
-            if not a or "download-icon" in (li.get("class") or []):
+            if "download-icon" in (li.get("class") or []):
+                continue
+            # 2026 markup: <li data-link-id="...">Vidstream-2</li>; older
+            # markup wrapped the id on an <a> inside the <li>
+            a = li if li.has_attr("data-link-id") else li.find("a", attrs={"data-link-id": True})
+            if not a or not a.get("data-link-id"):
                 continue
             label, p = "", li.parent
             while p is not None:
@@ -364,7 +374,7 @@ class KaiWaveSource(BaseProvider):
                 p = p.parent
             servers.append({
                 "id": a["data-link-id"],
-                "name": a.get_text(strip=True) or "server",
+                "name": a.get_text(" ", strip=True) or li.get_text(" ", strip=True) or "server",
                 "kind": "dub" if re.search(r"dub", label, re.I) else "sub",
             })
         return servers
@@ -394,7 +404,7 @@ class KaiWaveSource(BaseProvider):
             qid = quote(m.group(1), safe="")
             api = self._get(
                 f"{host}/stream/getSources?id={qid}&id={qid}&type={t}&type={t}",
-                referer=url).json()
+                referer=url, ajax=True).json()
             if isinstance(api, str):  # some mirrors return a raw JSON string
                 try:
                     api = json.loads(api)

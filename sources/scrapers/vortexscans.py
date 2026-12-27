@@ -137,6 +137,21 @@ class VortexScansWebs(Scraper):
           results['chapters'] = clean_json(json.loads(json.dumps(match.group(1))))
     except:
       pass
+    if "chapters" not in results:
+      # 2026 Next.js RSC flight: initialChapters:$R[207]=[$R[208]={id:…,slug:"chapter-1",number:1,…}]
+      try:
+        start = HTML.find("initialChapters:")
+        if start != -1:
+          seg = HTML[start:start + 60000]
+          found = []
+          for m in re.finditer(r'slug:"([^"]+)"', seg):
+            slug = m.group(1)
+            if slug and slug not in [x["slug"] for x in found]:
+              found.append({"slug": slug})
+          if found:
+            results["chapters"] = json.dumps(found)
+      except Exception:
+        pass
     return results
   def iter_chapters(self, data, page: int = 1):
     chapters_list = []
@@ -155,28 +170,43 @@ class VortexScansWebs(Scraper):
         return []
     return chapters_list[(page - 1)*60:page*60] if page != 1 else chapters_list
   async def get_pictures(self, url, data=None):
-    headers = self.headers.copy()
-    headers['Host'] = "vortexscans.org"
-    url = BYPASS_URL.format(quote_plus(url))
-    headers_json = json.dumps(headers)
-    url += "&headers=" + quote_plus(headers_json)
-    html = await self.get(url)
+    # 2026 chapter pages are Next.js RSC flight; the page image list sits
+    # under storage.vortexscans.org/upload/series/<slug>/<chapter>/page-*.webp.
+    # Fetch directly with Chrome impersonation; fall back to the proxy.
+    raw_url = url
+    headers = {
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "en-GB,en-US;q=0.9,en;q=0.8",
+      "Referer": "https://vortexscans.org/",
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+    }
+    html = ""
+    try:
+      html = await self.get(raw_url, headers=headers, cs=True) or ""
+    except Exception:
+      html = ""
+    if not html or "storage.vortexscans" not in html:
+      try:
+        proxy = BYPASS_URL.format(quote_plus(raw_url)) + "&headers=" + quote_plus(IMAGES_HEADERS_JSON)
+        html = await self.get(proxy) or ""
+      except Exception:
+        html = ""
     if not html:
       return []
+    text = html.replace("\\/", "/").replace("\\\\", "")
+    pages = []
+    for m in re.finditer(r'https://storage\.vortexscans\.org/upload/series/[^"\s\'<>\\]+?\.(?:jpg|jpeg|png|webp)', text):
+      u = m.group(0)
+      if u not in pages:
+        pages.append(u)
+    if pages:
+      return pages
     try:
       bs = BeautifulSoup(html, "html.parser")
-      images = bs.find("script", text=lambda x: x and r'\"images\":[' in x)
-      match = re.search(r'self\.__next_f\.push\((\[.*\])\)', images.text, re.DOTALL)
-      if match:
-        array_string = match.group(1)
-        full_data = str(json.loads(array_string))
-        pattern = r'\"images\"\s*:\s*(\[.*?\])(?=,\s*\"nextChapter\":)'
-        match = re.search(pattern, full_data, re.DOTALL)
-        if match:
-          images_json = json.loads(match.group(1))
-          return [
-            images["url"]
-            for images in images_json
-          ]
-    except:
-      return []
+      for img in bs.find_all("img"):
+        src = img.get("src") or img.get("data-src") or ""
+        if "storage.vortexscans.org/upload/series/" in src and src not in pages:
+          pages.append(src)
+    except Exception:
+      pass
+    return pages

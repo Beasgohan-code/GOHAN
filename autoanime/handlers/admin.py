@@ -114,7 +114,8 @@ def _manage_buttons():
          btn("📺 Anime channels", "adm:toggle:separate_upload", style=PRIMARY, raw=True)],
         [btn("🔁 Mapping mode", "adm:toggle:mapping_mode", style=PRIMARY, raw=True),
          btn("🔄 Check feeds now", "adm:trackcheck", style=SUCCESS, raw=True)],
-        [btn("🧾 Log file", "adm:logs", style=PRIMARY, raw=True),
+        [btn("🚀 Engines", "adm:engines", style=PRIMARY, raw=True),
+         btn("🧾 Log file", "adm:logs", style=PRIMARY, raw=True),
          btn("❌ Close", "home", style=DANGER)],
     )
 
@@ -167,8 +168,29 @@ async def cb_admin(client, cb, action: str, key: str = "") -> None:
         await answer_cb(cb, "📄 Sending the log file…")
         await send_log_file(client, cb.message.chat.id)
         return
+    if action == "engines":
+        html, markup = _engines_view()
+        await edit_card(client, cb.message.chat.id, cb.message.id, html, markup)
+        await answer_cb(cb)
+        return
     if action == "open":
         await answer_cb(cb)
+    elif action == "enginetest":
+        await answer_cb(cb, "🧪 Testing engines on a small file…")
+        from autoanime.services import engines as engine_layer
+        tmp = Path(config.DOWNLOAD_DIR) / "engine_test"
+        try:
+            res = await asyncio.to_thread(
+                engine_layer.download, "https://raw.githubusercontent.com/git/git/master/README.md",
+                tmp, "engine_test.txt", kind="direct", label="engine self-test",
+            )
+            msg = f"✅ Engine {res['engine']} downloaded {res.get('bytes', 0)} bytes"
+        except Exception as exc:  # noqa: BLE001
+            msg = f"❌ All engines failed: {str(exc)[:160]}"
+        html, markup = _engines_view()
+        await edit_card(client, cb.message.chat.id, cb.message.id, html, markup)
+        await answer_cb(cb, msg[:190], alert="❌" in msg)
+        return
     elif action == "toggle" and key in _TOGGLE_FLAGS:
         attr = _TOGGLE_FLAGS[key]
         current = await db.get_setting(key, "1" if getattr(config, attr, False) else "0")
@@ -454,6 +476,29 @@ async def unban_cmd(client, message) -> None:
         await db.set_banned(uid, False)
     await send_card(client, message.chat.id,
                     cards.simple_card("✅ Unbanned", f"Unbanned: <code>{', '.join(map(str, ids))}</code>"))
+
+
+def _engines_view():
+    from autoanime.services import engines as engine_layer
+    avail = engine_layer.availability()
+    order_note = ("Preferred order: " + config.DOWNLOAD_ENGINES) if config.DOWNLOAD_ENGINES else \
+        "Order: automatic (FFmpeg for HLS, aria2 then curl_cffi/HTTP for direct files, yt-dlp for pages)."
+    html = cards.engines_card(engine_layer.stats(), avail, order_note)
+    markup = kb([
+        btn("🔄 Refresh", "adm:engines", style=PRIMARY, raw=True),
+        btn("🧪 Test engines", "adm:enginetest", style=SUCCESS, raw=True),
+    ], [
+        btn("◀ Manage", "adm:open", style=DANGER),
+        btn("🏠 Home", "home", style=PRIMARY),
+    ])
+    return html, markup
+
+
+async def engines_cmd(client, message) -> None:
+    if not await _require_admin(client, message):
+        return
+    html, markup = _engines_view()
+    await send_card(client, message.chat.id, html, markup, reply_to=message.id)
 
 
 async def getlog_cmd(client, message) -> None:

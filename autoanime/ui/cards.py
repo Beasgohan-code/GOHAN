@@ -446,3 +446,29 @@ def channel_pick_card(channels: list[dict], has_poster: bool) -> str:
     note = "Pick the channel that will get the poster." if has_poster else \
         "Pick a channel. Render a poster first (/poster) to post the image, or send text to post a text card."
     return _shell("📣 Post to channel", rich_kv_table(rows) + rich_note(note))
+
+
+def engines_card(stats: dict, avail: dict[str, tuple[bool, str]], order_note: str = "") -> str:
+    """Per-engine download health: availability, wins, failures, last error."""
+    rows = []
+    for name, info in stats.get("engines", {}).items():
+        ok, detail = avail.get(name, (False, "unknown"))
+        ok_n = int(info.get("success", 0))
+        fail_n = int(info.get("failure", 0))
+        total = ok_n + fail_n
+        rate = f"{ok_n / total * 100:.0f}%" if total else "—"
+        rows.append([
+            f"<b>{escape(name)}</b>",
+            "✅" if ok else "❌",
+            f"{ok_n} / {fail_n}",
+            rate,
+            escape((info.get("last_error") or "—")[:48]),
+        ])
+    body = rich_table(["<b>Engine</b>", "<b>Here</b>", "<b>Win / Fail</b>", "<b>Rate</b>", "<b>Last error</b>"], rows)
+    avail_rows = [[f"<b>{escape(name)}</b>", "✅" if ok else "❌", escape(detail[:52])]
+                  for name, (ok, detail) in avail.items()]
+    body += rich_table(["<b>Engine</b>", "<b>Ready</b>", "<b>Detail</b>"], avail_rows)
+    note = f"Last winner: <b>{escape(stats.get('last_win') or '—')}</b>."
+    if order_note:
+        note += " " + escape(order_note)
+    return _shell("🚀 Download engines", body + rich_note(note))

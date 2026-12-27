@@ -4,7 +4,8 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     DEBIAN_FRONTEND=noninteractive
 
-# ffmpeg (encoding/thumbnails), aria2 (torrent/RSS downloads), fonts for posters
+# ffmpeg (encoding + HLS engine), aria2 (aria2c CLI + RPC engines, torrents), fonts for posters.
+# Optional aria2 RPC daemon: run `aria2c --enable-rpc --rpc-listen-port=6800` and set ARIA2_RPC.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ffmpeg aria2 fonts-dejavu-core ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
