@@ -32,15 +32,18 @@ td,th{padding:.4rem;border-bottom:1px solid #1f2a44;text-align:left}
   <pre id="log"></pre>
 </div>
 <script>
+const __params=new URLSearchParams(location.search);
+const __token=__params.get('token')||'';
+const __auth=__token?('?token='+encodeURIComponent(__token)):'';
 async function load(){
-  const r=await fetch('/api/health');const d=await r.json();
+  const r=await fetch('/api/health'+__auth);const d=await r.json();
   const av=document.querySelector('#avail tbody');av.innerHTML='';
   for(const [k,v] of Object.entries(d.engines)){const tr=document.createElement('tr');tr.innerHTML=`<td>${k}</td><td class="${v[0]?'ok':'off'}">${v[0]?'ready':'off'}</td><td>${v[1]}</td>`;av.appendChild(tr);}
   const c=document.querySelector('#counts tbody');
   c.innerHTML=`<tr><td>Anime sources</td><td>${d.anime_sources.length}</td></tr><tr><td>Manga sources</td><td>${d.manga_count}</td></tr><tr><td>Tube sources</td><td>${d.tube_count}</td></tr>`;
 }
 load();
-const ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws/logs');
+const ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws/logs'+(__token?('?token='+encodeURIComponent(__token)):''));
 const log=document.getElementById('log');
 ws.onmessage=e=>{log.textContent+=e.data;log.scrollTop=log.scrollHeight;};
 </script>

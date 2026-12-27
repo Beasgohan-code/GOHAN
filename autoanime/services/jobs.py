@@ -177,12 +177,12 @@ class JobManager:
                 job.cancelled = True
                 try:
                     from autoanime.services import engines as _engines
-                    _engines.terminate_all()
+                    _engines.terminate_job(job.id)
                 except Exception:  # noqa: BLE001
                     pass
                 try:
                     from autoanime.services import encoder as _encoder
-                    _encoder.terminate_all()
+                    _encoder.terminate_job(job.id)
                 except Exception:  # noqa: BLE001
                     pass
                 raise
@@ -214,13 +214,21 @@ class JobManager:
             pass
 
     async def _safe_cleanup(self, job: Job, workdir: Path) -> None:
-        """Wait for background work to finish, then remove the work dir."""
-        for fut in list((job.extra or {}).get("futures", [])):
+        """Wait for background work to finish, then remove the work dir.
+
+        The directory is never removed while a tracked worker is still
+        running. A timeout or cancellation leaves it in place.
+        """
+        futures = list((job.extra or {}).get("futures", []))
+        for fut in futures:
             if not getattr(fut, "done", lambda: True)():
                 try:
                     await asyncio.wait_for(asyncio.shield(fut), timeout=10.0)
                 except Exception:  # noqa: BLE001
                     pass
+        if any(not getattr(fut, "done", lambda: True)() for fut in futures):
+            log.warning("cleanup skipped for %s: a worker is still running", workdir)
+            return
         if not config.KEEP_SOURCE_AFTER_ENCODE:
             shutil.rmtree(workdir, ignore_errors=True)
 
@@ -373,23 +381,35 @@ class JobManager:
             proc = _sp.Popen(cmd, stdout=_sp.PIPE, stderr=_sp.STDOUT, text=True, errors="ignore")
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc)}
+        try:
+            from autoanime.services import engines as _engines
+            _engines.register_process(proc)
+        except Exception:  # noqa: BLE001
+            pass
         tail = []
-        for line in proc.stdout or []:
-            line = line.strip()
-            if not line:
-                continue
-            tail.append(line)
-            if len(tail) > 10:
-                tail.pop(0)
-            m = re.search(r"\((\d+)%\)", line)
-            if m:
-                q.put({"percent": float(m.group(1))})
-                ms = re.search(r"DL:([\d.]+[KMG]?i?B)", line)
-                if ms:
-                    q.put({"speed": ms.group(1) + "/s"})
-            elif "SIZE/TOTAL" in line or "Download complete" in line or "download completed" in line.lower():
-                q.put({"status": line[:90]})
-        proc.wait()
+        try:
+            for line in proc.stdout or []:
+                line = line.strip()
+                if not line:
+                    continue
+                tail.append(line)
+                if len(tail) > 10:
+                    tail.pop(0)
+                m = re.search(r"\((\d+)%\)", line)
+                if m:
+                    q.put({"percent": float(m.group(1))})
+                    ms = re.search(r"DL:([\d.]+[KMG]?i?B)", line)
+                    if ms:
+                        q.put({"speed": ms.group(1) + "/s"})
+                elif "SIZE/TOTAL" in line or "Download complete" in line or "download completed" in line.lower():
+                    q.put({"status": line[:90]})
+            proc.wait()
+        finally:
+            try:
+                from autoanime.services import engines as _engines
+                _engines.unregister_process(proc)
+            except Exception:  # noqa: BLE001
+                pass
         if proc.returncode != 0:
             return {"ok": False, "error": "aria2c failed: " + " | ".join(tail[-3:])[:300]}
         q.put({"percent": 100.0})
@@ -731,8 +751,13 @@ class JobManager:
             asyncio.create_task(self._delayed_delete(job.chat_id, panel.message_id, delete_secs))
 
     async def _run_episode(self, job: Job) -> None:
+        from autoanime.services import engines as _engines
+        from autoanime.services import encoder as _encoder
+
         workdir = config.DOWNLOAD_DIR / f"job_{job.id}"
         workdir.mkdir(parents=True, exist_ok=True)
+        _engine_token = _engines.set_current_job(job.id)
+        _encoder_token = _encoder.set_current_job(job.id)
         try:
             # fill in synopsis / score from AniList if the caller did not
             if not job.synopsis and job.kind != "tube":
@@ -781,6 +806,8 @@ class JobManager:
 
             await self._encode_and_publish(job, source_file, workdir, panel)
         finally:
+            _engines.reset_current_job(_engine_token)
+            _encoder.reset_current_job(_encoder_token)
             asyncio.create_task(self._safe_cleanup(job, workdir))
 
     # --------------------------------------------------------------- manga job
@@ -790,8 +817,13 @@ class JobManager:
         chapter = job.extra.get("chapter") or {}
         series = job.extra.get("series") or {}
         fmt = (job.extra.get("fmt") or "pdf").lower()
+        from autoanime.services import engines as _engines
+        from autoanime.services import encoder as _encoder
+
         workdir = config.DOWNLOAD_DIR / f"manga_{job.id}"
         workdir.mkdir(parents=True, exist_ok=True)
+        _engine_token = _engines.set_current_job(job.id)
+        _encoder_token = _encoder.set_current_job(job.id)
         title = series.get("title") or job.title or "Manga"
         chapter_title = chapter.get("title") or "Chapter"
         state = {"pct": 0.0}
@@ -857,6 +889,13 @@ class JobManager:
                 await send_card(client, config.LOG_CHANNEL,
                                 f"<b>📚 Manhua</b> — {escape(title)} • {escape(chapter_title)} ({escape(fmt.upper())})")
         finally:
+            try:
+                from autoanime.services import engines as _engines
+                from autoanime.services import encoder as _encoder
+                _engines.reset_current_job(_engine_token)
+                _encoder.reset_current_job(_encoder_token)
+            except Exception:  # noqa: BLE001
+                pass
             asyncio.create_task(self._safe_cleanup(job, workdir))
 
 

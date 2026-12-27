@@ -11,7 +11,8 @@ import os
 from pathlib import Path
 
 import config
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import Cookie
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 
@@ -19,6 +20,24 @@ ROOT = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
 
 app = FastAPI(title="Auto-Anime-Bot Web", version="5.1")
+
+
+def _supplied_token(request: Request, token: str | None = None,
+                    x_panel_token: str | None = None, panel_token: str | None = None) -> str | None:
+    return token or x_panel_token or panel_token or request.query_params.get("token")
+
+
+def require_owner(request: Request,
+                  token: str | None = Query(None),
+                  x_panel_token: str | None = Header(None, alias="X-Panel-Token"),
+                  panel_token: str | None = Cookie(None)) -> str:
+    supplied = _supplied_token(request, token, x_panel_token, panel_token)
+    expected = getattr(config, "WEB_PANEL_TOKEN", "") or ""
+    if not expected or supplied != expected:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return supplied
+
+
 
 logging.basicConfig(level=logging.INFO, format='{"ts":"%(asctime)s","lvl":"%(levelname)s","msg":"%(message)s"}')
 log = logging.getLogger("aab.web")
@@ -29,17 +48,17 @@ async def index(request: Request):
     return templates.TemplateResponse(request, "index.html")
 
 
-@app.get("/dashboard", response_class=HTMLResponse)
+@app.get("/dashboard", response_class=HTMLResponse, dependencies=[Depends(require_owner)])
 async def dashboard(request: Request):
     return templates.TemplateResponse(request, "dashboard.html")
 
 
-@app.get("/search", response_class=HTMLResponse)
+@app.get("/search", response_class=HTMLResponse, dependencies=[Depends(require_owner)])
 async def search_page(request: Request):
     return templates.TemplateResponse(request, "search.html")
 
 
-@app.get("/api/health")
+@app.get("/api/health", dependencies=[Depends(require_owner)])
 async def health():
     from autoanime.services import engines
     from autoanime.services.anime_search import available_anime_sources
@@ -52,13 +71,13 @@ async def health():
     }
 
 
-@app.get("/api/engines")
+@app.get("/api/engines", dependencies=[Depends(require_owner)])
 async def engines_stats():
     from autoanime.services import engines
     return {"stats": engines.stats(), "availability": engines.availability()}
 
 
-@app.get("/api/search/anime")
+@app.get("/api/search/anime", dependencies=[Depends(require_owner)])
 async def search_anime(q: str = ""):
     if not q.strip():
         return {"results": []}
@@ -74,7 +93,7 @@ async def search_anime(q: str = ""):
     return {"results": out}
 
 
-@app.get("/api/search/manga")
+@app.get("/api/search/manga", dependencies=[Depends(require_owner)])
 async def search_manga(q: str = ""):
     if not q.strip():
         return {"results": []}
@@ -92,6 +111,11 @@ async def search_manga(q: str = ""):
 
 @app.websocket("/ws/logs")
 async def ws_logs(ws: WebSocket):
+    supplied = ws.query_params.get("token") or ws.headers.get("x-panel-token") or ws.cookies.get("panel_token")
+    expected = getattr(config, "WEB_PANEL_TOKEN", "") or ""
+    if not expected or supplied != expected:
+        await ws.close(code=1008)
+        return
     await ws.accept()
     log_path = os.environ.get("LOG_FILE", str(ROOT / "AutoAnimeBot.log"))
     try:
@@ -150,7 +174,7 @@ async def readyz():
     return JSONResponse({"ready": ok, "checks": checks}, status_code=200 if ok else 503)
 
 
-@app.get("/metrics")
+@app.get("/metrics", dependencies=[Depends(require_owner)])
 async def metrics():
     from autoanime.services import engines
     from autoanime.services import manga as manga_service
@@ -163,7 +187,7 @@ async def metrics():
     }
 
 
-@app.get("/api/premium/plans")
+@app.get("/api/premium/plans", dependencies=[Depends(require_owner)])
 async def premium_plans():
     return {"plans": [
         {"id": "free", "name": "Free", "price_stars": 0, "features": ["5 downloads/day", "720p max"]},

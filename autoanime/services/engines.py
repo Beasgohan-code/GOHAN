@@ -15,6 +15,7 @@ progress queue as {"engine": name, "status": ...} and returned in the result.
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import json
 import logging
@@ -58,25 +59,57 @@ _STATE: dict = {
 }
 
 
-_ACTIVE_PROCS: set = set()
+_CURRENT_JOB_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "current_job_id", default=None)
+_ACTIVE_PROCS: dict = {}
 
 
-def register_process(proc) -> None:
+def current_job_id() -> str | None:
+    return _CURRENT_JOB_ID.get()
+
+
+def set_current_job(job_id: str | None):
+    return _CURRENT_JOB_ID.set(job_id)
+
+
+def reset_current_job(token) -> None:
     try:
-        _ACTIVE_PROCS.add(proc)
+        _CURRENT_JOB_ID.reset(token)
     except Exception:  # noqa: BLE001
         pass
 
 
-def unregister_process(proc) -> None:
-    try:
-        _ACTIVE_PROCS.discard(proc)
-    except Exception:  # noqa: BLE001
-        pass
+def _job_key(job_id: str | None = None) -> str | None:
+    return _CURRENT_JOB_ID.get() if job_id is None else job_id
 
 
-def terminate_all() -> None:
-    for proc in list(_ACTIVE_PROCS):
+def register_process(proc, job_id: str | None = None) -> None:
+    key = _job_key(job_id)
+    with _lock:
+        _ACTIVE_PROCS.setdefault(key, set()).add(proc)
+
+
+def unregister_process(proc, job_id: str | None = None) -> None:
+    key = _job_key(job_id)
+    with _lock:
+        bucket = _ACTIVE_PROCS.get(key)
+        if bucket is not None:
+            bucket.discard(proc)
+            if not bucket:
+                del _ACTIVE_PROCS[key]
+            return
+        for existing_key, existing_bucket in list(_ACTIVE_PROCS.items()):
+            if proc in existing_bucket:
+                existing_bucket.discard(proc)
+                if not existing_bucket:
+                    del _ACTIVE_PROCS[existing_key]
+                return
+
+
+def terminate_job(job_id: str | None) -> None:
+    with _lock:
+        procs = list(_ACTIVE_PROCS.pop(job_id, ()))
+    for proc in procs:
         try:
             proc.terminate()
         except Exception:  # noqa: BLE001
@@ -84,7 +117,20 @@ def terminate_all() -> None:
                 proc.kill()
             except Exception:  # noqa: BLE001
                 pass
-    _ACTIVE_PROCS.clear()
+
+
+def terminate_all() -> None:
+    with _lock:
+        procs = [proc for bucket in _ACTIVE_PROCS.values() for proc in bucket]
+        _ACTIVE_PROCS.clear()
+    for proc in procs:
+        try:
+            proc.terminate()
+        except Exception:  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 class EngineError(RuntimeError):
