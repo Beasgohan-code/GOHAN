@@ -99,3 +99,41 @@ def test_stars_payment_handler_mocked():
     r = client.post("/api/premium/checkout")
     assert r.status_code == 200
     assert r.json()["ok"] is True
+
+
+def _session_cookie():
+    from webapp.session import sign
+    return sign({"id": 1, "username": "u", "first_name": "T"})
+
+
+def test_pages_require_login():
+    from fastapi.testclient import TestClient
+    from webapp.main import app
+    client = TestClient(app)
+    for path in ["/", "/search", "/jobs", "/history", "/favorites", "/pricing"]:
+        r = client.get(path)
+        # landing and pricing allow anon; others redirect
+        if path in ("/", "/pricing"):
+            assert r.status_code == 200
+        else:
+            assert r.status_code in (302, 303, 401)
+
+
+def test_pages_signed_in():
+    from fastapi.testclient import TestClient
+    from webapp.main import app
+    client = TestClient(app)
+    client.cookies.set("aab_session", _session_cookie())
+    for path in ["/", "/search", "/jobs", "/history", "/favorites", "/pricing"]:
+        r = client.get(path)
+        assert r.status_code == 200
+
+
+def test_owner_pages_redirect_normal_user():
+    from fastapi.testclient import TestClient
+    from webapp.main import app
+    client = TestClient(app)
+    client.cookies.set("aab_session", _session_cookie())
+    for path in ["/owner", "/owner/users", "/owner/sources", "/owner/payments", "/owner/logs"]:
+        r = client.get(path)
+        assert r.status_code in (302, 303, 401, 403)
