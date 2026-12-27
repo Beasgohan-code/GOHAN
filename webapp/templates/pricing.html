@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Pricing{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">Pricing</h1>
+<div class="grid md:grid-cols-2 gap-4">
+  <div class="bg-gray-800 rounded p-4"><h2 class="font-bold">Free</h2><p class="text-sm">5 downloads/day, 720p max.</p></div>
+  <div class="bg-gray-800 rounded p-4"><h2 class="font-bold">Premium</h2><p class="text-sm">More downloads, 4K, priority queue.</p>
+    <form method="post" action="/api/premium/checkout"><button class="mt-3 bg-cyan-600 px-3 py-2 rounded">Pay with Telegram Stars</button></form>
+  </div>
+</div>
+{% endblock %}

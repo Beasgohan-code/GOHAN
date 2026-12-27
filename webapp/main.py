@@ -47,7 +47,21 @@ log = logging.getLogger("aab.web")
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
-    return templates.TemplateResponse(request, "index.html")
+    user = current_user(request)
+    jobs_done = 0
+    try:
+        from autoanime.services.jobs import manager as _m
+        jobs_done = getattr(_m, "stats", {}).get("done", 0) if hasattr(_m, "stats") else 0
+    except Exception:  # noqa: BLE001
+        jobs_done = 0
+    return templates.TemplateResponse(request, "index.html", {"user": user, "jobs_done": jobs_done})
+
+
+@app.get("/search", response_class=HTMLResponse)
+async def search_page(request: Request):
+    user = require_login(request)
+    q = request.query_params.get("q")
+    return templates.TemplateResponse(request, "search.html", {"user": user, "q": q})
 
 
 @app.get("/dashboard", response_class=HTMLResponse, dependencies=[Depends(require_owner)])
@@ -55,9 +69,6 @@ async def dashboard(request: Request):
     return templates.TemplateResponse(request, "dashboard.html")
 
 
-@app.get("/search", response_class=HTMLResponse, dependencies=[Depends(require_owner)])
-async def search_page(request: Request):
-    return templates.TemplateResponse(request, "search.html")
 
 
 @app.get("/api/health", dependencies=[Depends(require_owner)])
@@ -303,10 +314,10 @@ async def owner_dashboard(request: Request):
         total = await db_module.db.count_users()
     except Exception:  # noqa: BLE001
         total = 0
-    return templates.TemplateResponse(request, "dashboard.html", {"user": user, "total_users": total})
+    return templates.TemplateResponse(request, "owner.html", {"user": user, "total_users": total})
 
 
-@app.get("/owner/users")
+@app.get("/api/owner/users")
 async def owner_users(request: Request):
     require_owner_login(request)
     from autoanime import db as db_module
@@ -337,7 +348,7 @@ async def owner_unban(request: Request, user_id: int):
     return {"ok": True}
 
 
-@app.get("/owner/sources")
+@app.get("/api/owner/sources")
 async def owner_sources(request: Request):
     require_owner_login(request)
     from autoanime.services import manga as manga_service
@@ -348,7 +359,7 @@ async def owner_sources(request: Request):
     }
 
 
-@app.get("/owner/logs")
+@app.get("/api/owner/logs")
 async def owner_logs(request: Request):
     require_owner_login(request)
     return {"lines": []}
@@ -370,3 +381,57 @@ async def premium_checkout(request: Request):
 # --------------------------------------------------------------------------- helpers for tests
 def verify_login_hash(data: dict, bot_token: str | None = None) -> dict | None:
     return verify_telegram_login(data, bot_token)
+
+
+@app.get("/jobs", response_class=HTMLResponse)
+async def jobs_page(request: Request):
+    user = require_login(request)
+    return templates.TemplateResponse(request, "jobs.html", {"user": user})
+
+
+@app.get("/history", response_class=HTMLResponse)
+async def history_page(request: Request):
+    user = require_login(request)
+    return templates.TemplateResponse(request, "history.html", {"user": user})
+
+
+@app.get("/favorites", response_class=HTMLResponse)
+async def favorites_page(request: Request):
+    user = require_login(request)
+    return templates.TemplateResponse(request, "favorites.html", {"user": user})
+
+
+@app.get("/title/{source}/{title_id}", response_class=HTMLResponse)
+async def title_page(request: Request, source: str, title_id: str):
+    user = require_login(request)
+    return templates.TemplateResponse(request, "index.html", {"user": user, "jobs_done": 0})
+
+
+@app.get("/pricing", response_class=HTMLResponse)
+async def pricing_page(request: Request):
+    user = current_user(request)
+    return templates.TemplateResponse(request, "pricing.html", {"user": user})
+
+
+@app.get("/owner/users", response_class=HTMLResponse)
+async def owner_users_page_html(request: Request):
+    user = require_owner_login(request)
+    return templates.TemplateResponse(request, "owner_users.html", {"user": user})
+
+
+@app.get("/owner/sources", response_class=HTMLResponse)
+async def owner_sources_page_html(request: Request):
+    user = require_owner_login(request)
+    return templates.TemplateResponse(request, "owner_sources.html", {"user": user})
+
+
+@app.get("/owner/payments", response_class=HTMLResponse)
+async def owner_payments_page(request: Request):
+    user = require_owner_login(request)
+    return templates.TemplateResponse(request, "owner_payments.html", {"user": user})
+
+
+@app.get("/owner/logs", response_class=HTMLResponse)
+async def owner_logs_page_html(request: Request):
+    user = require_owner_login(request)
+    return templates.TemplateResponse(request, "owner_logs.html", {"user": user})

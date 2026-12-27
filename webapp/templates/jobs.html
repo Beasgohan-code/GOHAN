@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Jobs{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">Jobs</h1>
+<div id="jobs" class="space-y-2 text-sm">Loading...</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function load(){
+  try{ const r = await fetch('/api/jobs'); const d = await r.json();
+    const root = document.getElementById('jobs'); root.innerHTML='';
+    (d.jobs||[]).forEach(function(j){ const div=document.createElement('div'); div.className='bg-gray-800 rounded p-3'; div.textContent=(j.title||j.id||'job')+' - '+(j.status||'queued'); root.appendChild(div); });
+    if(!(d.jobs||[]).length) root.textContent='No jobs yet.';
+  }catch(e){ document.getElementById('jobs').textContent='Could not load jobs.'; }
+}
+load(); setInterval(load, 5000);
+</script>
+{% endblock %}
