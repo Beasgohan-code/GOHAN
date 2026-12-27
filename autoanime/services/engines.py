@@ -58,6 +58,35 @@ _STATE: dict = {
 }
 
 
+_ACTIVE_PROCS: set = set()
+
+
+def register_process(proc) -> None:
+    try:
+        _ACTIVE_PROCS.add(proc)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def unregister_process(proc) -> None:
+    try:
+        _ACTIVE_PROCS.discard(proc)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def terminate_all() -> None:
+    for proc in list(_ACTIVE_PROCS):
+        try:
+            proc.terminate()
+        except Exception:  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
+    _ACTIVE_PROCS.clear()
+
+
 class EngineError(RuntimeError):
     """Every engine in the fallback order failed."""
 
@@ -300,6 +329,7 @@ def _engine_aria2_cli(url, dest, headers, progress_q, sample_secs, max_bytes, **
     cmd.append(url)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             errors="ignore", cwd=str(dest.parent))
+    register_process(proc)
     tail: list[str] = []
     for line in proc.stdout or []:
         line = line.strip()
@@ -313,6 +343,7 @@ def _engine_aria2_cli(url, dest, headers, progress_q, sample_secs, max_bytes, **
             sp = re.search(r"([\d.]+[KMGT]?i?B/s)", line)
             _put(progress_q, {"percent": f"{m.group(1)}%", "speed": sp.group(1) if sp else ""})
     code = proc.wait()
+    unregister_process(proc)
     produced = dest if dest.exists() else None
     if code != 0 or produced is None:
         if part.exists():

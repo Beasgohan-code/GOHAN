@@ -73,6 +73,7 @@ class Job:
     audio: str = "Japanese"
     announce: bool = True
     extra: dict = field(default_factory=dict)
+    cancelled: bool = False
     id: str = field(default_factory=lambda: secrets.token_hex(4))
 
 
@@ -147,6 +148,8 @@ class JobManager:
     async def stop(self) -> None:
         for w in self.workers:
             w.cancel()
+        if self.workers:
+            await asyncio.gather(*self.workers, return_exceptions=True)
         self.workers.clear()
         self._started = False
 
@@ -171,6 +174,17 @@ class JobManager:
                     await self._run_episode(job)
                 self.stats["done"] += 1
             except asyncio.CancelledError:
+                job.cancelled = True
+                try:
+                    from autoanime.services import engines as _engines
+                    _engines.terminate_all()
+                except Exception:  # noqa: BLE001
+                    pass
+                try:
+                    from autoanime.services import encoder as _encoder
+                    _encoder.terminate_all()
+                except Exception:  # noqa: BLE001
+                    pass
                 raise
             except Exception as exc:  # noqa: BLE001
                 self.stats["failed"] += 1
@@ -198,6 +212,17 @@ class JobManager:
             await self.client.delete_messages(chat_id, message_id)
         except Exception:
             pass
+
+    async def _safe_cleanup(self, job: Job, workdir: Path) -> None:
+        """Wait for background work to finish, then remove the work dir."""
+        for fut in list((job.extra or {}).get("futures", [])):
+            if not getattr(fut, "done", lambda: True)():
+                try:
+                    await asyncio.wait_for(asyncio.shield(fut), timeout=10.0)
+                except Exception:  # noqa: BLE001
+                    pass
+        if not config.KEEP_SOURCE_AFTER_ENCODE:
+            shutil.rmtree(workdir, ignore_errors=True)
 
     # ------------------------------------------------------------------ render
     @staticmethod
@@ -238,6 +263,7 @@ class JobManager:
                 return {"ok": False, "error": str(exc)}
 
         future = loop.run_in_executor(None, worker)
+        job.extra.setdefault("futures", []).append(future)
         while not future.done():
             _drain_dl(dl_q, state)
             html = self._progress_html(
@@ -280,6 +306,7 @@ class JobManager:
                 return {"ok": False, "error": str(exc)}
 
         future = loop.run_in_executor(None, worker)
+        job.extra.setdefault("futures", []).append(future)
         while not future.done():
             _drain_dl(dl_q, state)
             html = self._progress_html(
@@ -309,6 +336,7 @@ class JobManager:
         dl_q: "queue.Queue" = queue.Queue()
         loop = asyncio.get_running_loop()
         future = loop.run_in_executor(None, self._torrent_worker, job.url, workdir, dl_q)
+        job.extra.setdefault("futures", []).append(future)
         while not future.done():
             _drain_dl(dl_q, state)
             await panel.update(self._progress_html(
@@ -463,6 +491,7 @@ class JobManager:
                     duration=duration, progress_cb=enc_cb,
                 ),
             )
+            job.extra.setdefault("futures", []).append(enc_future)
             base_pct = (i - 1) / len(profiles) * 100
             while not enc_future.done():
                 _drain_enc(enc_q, enc_state)
@@ -752,8 +781,7 @@ class JobManager:
 
             await self._encode_and_publish(job, source_file, workdir, panel)
         finally:
-            if not config.KEEP_SOURCE_AFTER_ENCODE:
-                shutil.rmtree(workdir, ignore_errors=True)
+            asyncio.create_task(self._safe_cleanup(job, workdir))
 
     # --------------------------------------------------------------- manga job
     async def _run_manga(self, job: Job) -> None:
@@ -780,6 +808,7 @@ class JobManager:
                 src_id, chapter, series, workdir, fmt=fmt,
                 progress_cb=lambda p: state.__setitem__("pct", p),
             ))
+            job.extra.setdefault("futures", []).append(task)
             while not task.done():
                 await panel.update(progress_card(
                     title=title, episode=chapter_title, stage="Downloading pages",
@@ -828,7 +857,7 @@ class JobManager:
                 await send_card(client, config.LOG_CHANNEL,
                                 f"<b>📚 Manhua</b> — {escape(title)} • {escape(chapter_title)} ({escape(fmt.upper())})")
         finally:
-            shutil.rmtree(workdir, ignore_errors=True)
+            asyncio.create_task(self._safe_cleanup(job, workdir))
 
 
 # ---------------------------------------------------------------------------

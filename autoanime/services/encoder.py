@@ -15,6 +15,34 @@ import logging
 import os
 import re
 import shutil
+
+_ACTIVE_PROCS: set = set()
+
+
+def register_process(proc) -> None:
+    try:
+        _ACTIVE_PROCS.add(proc)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def unregister_process(proc) -> None:
+    try:
+        _ACTIVE_PROCS.discard(proc)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def terminate_all() -> None:
+    for proc in list(_ACTIVE_PROCS):
+        try:
+            proc.terminate()
+        except Exception:  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
+    _ACTIVE_PROCS.clear()
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -200,6 +228,7 @@ def encode_video(input_path: str | Path, output_path: str | Path,
             cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             errors="ignore", bufsize=1,
         )
+        register_process(proc)
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"ffmpeg start failed: {exc}"}
 
@@ -221,6 +250,7 @@ def encode_video(input_path: str | Path, output_path: str | Path,
                 if ms:
                     speed = ms.group(1)
         proc.wait(timeout=timeout or config.ENCODE_TIMEOUT)
+        unregister_process(proc)
     except subprocess.TimeoutExpired:
         proc.kill()
         return {"ok": False, "error": "encode timeout"}
