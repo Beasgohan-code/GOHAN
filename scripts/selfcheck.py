@@ -296,6 +296,42 @@ async def main() -> int:
         traceback.print_exc()
         check("tube sources loaded", False, str(exc))
 
+    print("== pass 5 engines + sources ==")
+    try:
+        from autoanime.services import engines as _eng
+        _eng.reset_stats()
+        check("engine layer imports", set(_eng.ENGINE_NAMES) == {"ytdlp", "aria2_rpc", "aria2_cli", "curl_cffi", "http", "ffmpeg_hls"})
+        avail = _eng.availability()
+        check("engine availability map", set(avail) == set(_eng.ENGINE_NAMES) and avail["http"][0] and avail["ytdlp"][0],
+              ", ".join(f"{k}={'ok' if v[0] else 'off'}" for k, v in avail.items()))
+        check("engine order: HLS -> ffmpeg first", _eng.order_for("https://x/master.m3u8")[0] == "ffmpeg_hls")
+        check("engine order: direct -> aria2 first", _eng.order_for("https://x/ep.mp4")[:2] == ["aria2_rpc", "aria2_cli"])
+        check("engine order: page -> ytdlp first", _eng.order_for("https://x/watch/1", kind="tube_page")[0] == "ytdlp")
+        check("engine order: sample skips aria2", "aria2_cli" not in _eng.order_for("https://x/ep.mp4", max_bytes=100))
+        _eng.record("http", True)
+        _eng.record("ytdlp", False, "probe")
+        st = _eng.stats()
+        check("engine stats win/fail counters", st["engines"]["http"]["success"] == 1 and st["engines"]["ytdlp"]["failure"] == 1
+              and st["last_win"] == "http")
+        _eng.reset_stats()
+        html = cards.engines_card(_eng.stats(), avail, "Order: automatic")
+        ok_html, err_html = balanced(html)
+        check("engines card renders balanced", "Download engines" in html and "ffmpeg_hls" in html and ok_html, err_html)
+        from autoanime.services.anime_search import ANIME_SOURCES as _AN
+        check("pass 5 revived anime sources registered", "aniwave" in _AN and "gogo" not in _AN and "aniworld" not in _AN, ", ".join(_AN))
+        check("pass 5 revived manga sources registered",
+              {"flamecomics", "vortexscans", "zazamanga", "manhwabuddy", "arenascan", "lagoonscans"} <= {m["id"] for m in mangas})
+        check("manga catalog count >= 45", len(mangas) >= 45, f"{len(mangas)} sources")
+        notice = Path(__file__).resolve().parents[1] / "LICENSES" / "NOTICE"
+        readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+        check("LICENSES/NOTICE merged + linked once from README",
+              notice.exists() and notice.stat().st_size > 60000 and readme.count("[LICENSES/NOTICE](LICENSES/NOTICE)") == 1
+              and not (Path(__file__).resolve().parents[1] / "LICENSES" / "AniwatchTvdl-LICENSE.txt").exists())
+    except Exception as exc:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        check("pass 5 engines", False, str(exc))
+
     print("== pass 4 features ==")
     try:
         pos, err = ranges.parse_range("1-12", 24)
@@ -420,7 +456,7 @@ async def main() -> int:
         check("command table", len(cmds) >= 40, f"{len(cmds)} commands")
         check("tube command registered", "tube" in cmds)
         need = ["setmap", "maplist", "unmap", "makechannel", "favorites", "fsub", "fsubadd",
-                "fsubdel", "fsubapprove", "addchnl", "mychnls", "removechnl", "brand", "cancel"]
+                "fsubdel", "fsubapprove", "addchnl", "mychnls", "removechnl", "brand", "cancel", "engines"]
         missing_cmds = [c for c in need if c not in cmds]
         check("pass 4 commands registered", not missing_cmds, ", ".join(missing_cmds) or "all present")
         check("force-sub handler + poster channel router", callable(channel_handlers.fsub_callback)

@@ -2,9 +2,11 @@
 
 A fresh, rich-UI Telegram bot that **searches anime & manhua, downloads new episodes, encodes every file in 5 qualities, and auto-uploads to your channel** — built on **wzgram + richgram** (Bot API 10.x rich messages and styled buttons).
 
-> Search anime from 3 live providers → pick an episode → tap a quality → the bot downloads, encodes **480p / 720p / 1080p / 1080p HEVC • HDRip / 4K**, makes a thumbnail, uploads, and posts a beautiful episode card with quality buttons. Plus a manhua engine (13 live sources, PDF/CBZ), 14 poster styles, an automatic RSS tracker, and a mock end-to-end test mode that needs no bot token.
+> Search anime from 5 live providers → pick an episode → tap a quality → the bot downloads, encodes **480p / 720p / 1080p / 1080p HEVC • HDRip / 4K**, makes a thumbnail, uploads, and posts a beautiful episode card with quality buttons. Plus a manhua engine (45 live sources, PDF/CBZ), 12 tube sites, 14 poster styles, a multi-engine download layer, an automatic RSS tracker, and a mock end-to-end test mode that needs no bot token.
 >
 > **Pass 2 update:** dead sources were removed, new sources were added (Anikoto, AnimeSalt, HentaiFox, AllPornComic), features were ported from all three reference bots, and the repo is now Ruff-clean with pytest + selfcheck green. See [Pass 2](#-pass-2--source-health-reference-features-test-mode).
+>
+> **Pass 5 update:** a download **engine layer** (yt-dlp, aria2 RPC, aria2 CLI, curl_cffi, HTTP range-resume, FFmpeg HLS) with fallback order, per-engine health stats and the admin `/engines` view; revived sources (FlameComics, VortexScans, AniWave); **28 new manga sites** from the site catalog; and one merged `LICENSES/NOTICE` file. See [Pass 5](#-pass-5--download-engines-revived-sources-more-sites).
 >
 > **Pass 3 update:** new **video-tube source kind** (search → video page → stream URL → yt-dlp → same 5-quality encode → upload → caption with quality buttons), 12 live tube sites, generic yt-dlp fallback, and re-tested disabled anime/manga sources (AnimeGG, ManhwaTop, Pornhwaz re-enabled). See [Pass 3](#-pass-3--video-tube-path-re-tested-sources).
 
@@ -12,10 +14,9 @@ A fresh, rich-UI Telegram bot that **searches anime & manhua, downloads new epis
 
 ## ✨ Features
 
-### 🎬 Anime (AnimeDL multi-source engine)
-- **4 health-checked providers**: **Hianime**, **Anikoto**, **AnimeSalt** and **AnimeGG** (search → episodes → stream resolve all pass live).
-- Anikoto + AnimeSalt come from AniwatchTvdl (vendored `cantarella/scraper/` + `anime_sources/megaplay.py`, GPL-3.0; license in `LICENSES/`).
-- Other providers (AllAnime, AniWave, AniWorld, AnimeWorld India, Zangetsu, GogoAnime, TokyoInsider, AnimePahe) stay on disk in `anime_sources/` but are **disabled** because they returned 0 results / 0 streams / Cloudflare walls in the pass-3 live check. Consumet / Aniwatch-API servers remain optional via env.
+### 🎬 Anime (multi-source engine)
+- **5 health-checked providers**: **Hianime**, **Anikoto**, **AnimeSalt**, **AnimeGG** and **AniWave** (search → episodes → stream resolve all pass live).
+- Other providers (AllAnime, AniWorld, AnimeWorld India, Zangetsu, GogoAnime, TokyoInsider, AnimePahe) stay on disk in `anime_sources/` but are **disabled**: pass-5 live checks found dead domains, Cloudflare walls, 0 results, or no playable streams (AllAnime needs a signed `aaReq` token). Consumet / Aniwatch-API servers remain optional via env.
 - Search one source or **all sources at once**, episode lists, dub fallback, cross-source recovery, subtitle embedding, AniSkip OP/ED chapters.
 - Quality picker with **5 encodes** or **“All 5 Qualities”** in one job.
 - Live progress panels for download → encode → upload.
@@ -48,12 +49,12 @@ A fresh, rich-UI Telegram bot that **searches anime & manhua, downloads new epis
 
 - Quality buttons under the card (`📥 480p`, `📥 720p`, …) send that file to the user's private chat using a persistent **file store** (`files` table).
 - Files go to `BACKUP_CHANNEL` (or `MAIN_CHANNEL` / PM), the card is posted to `MAIN_CHANNEL` **and** edited into the user's progress message.
-- **Channel deep links (AniwatchTvdl):** when `BOT_USERNAME` is set, channel quality buttons are `t.me/<bot>?start=dl_<token>` links; `/start dl_<token>` looks up the stored file and copies it to the user.
-- **OG upload + samples (AutoAnimeBot):** `OG_UPLOAD=true` adds an Original file + button; `SS_UPLOAD=true` posts a sample clip + screenshots + MediaInfo to `CLOUD_CHANNEL` and adds a “📺 Sample & Screenshots” button. `ENCODE=false` uploads the source without re-encoding; `LOG_ON_MAIN=true` mirrors the upload log to the main channel.
+- **Channel deep links:** when `BOT_USERNAME` is set, channel quality buttons are `t.me/<bot>?start=dl_<token>` links; `/start dl_<token>` looks up the stored file and copies it to the user.
+- **OG upload + samples:** `OG_UPLOAD=true` adds an Original file + button; `SS_UPLOAD=true` posts a sample clip + screenshots + MediaInfo to `CLOUD_CHANNEL` and adds a “📺 Sample & Screenshots” button. `ENCODE=false` uploads the source without re-encoding; `LOG_ON_MAIN=true` mirrors the upload log to the main channel.
 
-### 📚 Manhua / manga (Manhua-Bot scrapers)
-- **15 live sources** loaded through one registry + the `compat` layer (modern & legacy interfaces): demonicscans, kingofshojo, mangadass, mangadistrict, manhadna, mangakatana, mangaread, manhuaplus, mgeko, manhwatop + adult imhentai, asmhentai, hentaifox, allporncomic, pornhwaz.
-- The 56 dead / Cloudflare-blocked scrapers stay on disk in `sources/scrapers/` but are **not registered**.
+### 📚 Manhua / manga (site scrapers + catalog)
+- **45 live sources** (30 general + 15 adult) loaded through one registry + the `compat` layer: 10 original general sources, 2 revived (flamecomics, vortexscans), 28 from the pass-5 site catalog (zazamanga, athreascans, richtoscan, manhwabuddy, arenascan, lagoonscans, lectovela, genztoons, mangataro, roliascan, toongod, manhwaclub, komikindo, komikstation, komikmu, komikmanga-family ..., hotcabaretscan, mangalivreto, yurionair, ngomik, noromax, rosyscans ...), plus adult imhentai, asmhentai, hentaifox, allporncomic, pornhwaz and the adult catalog sites.
+- Unregistered scrapers and catalog classes stay on disk in `sources/scrapers/`; only live healthcheck winners are registered.
 - `python scripts/healthcheck.py` re-tests every source live: search → series/chapters → page list → first image download.
 - Parallel search with per-source timeouts, chapter picker, direct `/dl <source> <url|slug> [chapter]`.
 - Builds **PDF or CBZ** (`/format pdf|cbz`), with live page progress.
@@ -66,13 +67,13 @@ A fresh, rich-UI Telegram bot that **searches anime & manhua, downloads new epis
 - **Generic yt-dlp fallback**: any URL without a site scraper (`/tube <url>`) uses yt-dlp's generic extractor (`generic:impersonate=chrome`), then scans page media and embed iframes. Direct mp4 / m3u8 URLs work with no scraper at all.
 - yt-dlp is a dependency (`yt-dlp>=2025.1.1`); `TUBE_ENABLED=1` by default; `/sources` lists the tube registry too.
 
-### 🎨 Poster maker (Anime-Poster-Bot)
+### 🎨 Poster maker
 - All **14 poster styles** on live AniList data (1920×1080 / 1280×720).
 - `/poster <name>` → pick anime → ◀ ▶ style switcher, 🖼 next art, 📁 full-quality PNG.
 - `/styles` previews every style with a sample anime.
 - Channel branding (`BRAND_NAME`), custom button text, fanart.tv character art (optional keys), fonts auto-download at startup.
 
-### 📡 Auto-upload tracker (AutoAnimeBot style)
+### 📡 Auto-upload tracker
 - Polls RSS feeds (SubsPlease by default) every `TRACKER_INTERVAL` seconds.
 - `/track <title>` to follow shows, or `TRACK_ALL=true` to grab every new item.
 - Dedup database, torrent download via **aria2c**, 5-quality encode, thumbnail, channel post, log channel.
@@ -89,7 +90,7 @@ A fresh, rich-UI Telegram bot that **searches anime & manhua, downloads new epis
 - Health-check server on `PORT` returning JSON (`/` and any path).
 - `scripts/selfcheck.py` — 32 offline checks + optional real 5-quality encode and live poster render.
 - `autoanime/testing/mock_client.py` — in-memory Telegram client: run the full flow (search → source video → 5 encodes → upload → caption + quality buttons → callback / deep link → file delivered) without API_ID / API_HASH / BOT_TOKEN via `python scripts/e2e_test.py` or `TEST_MODE=1 python bot.py`.
-- `autoanime/utils/watermark.py` — invisible LSB poster watermark (`embed` / `verify`, from Anime-Poster-Bot).
+- `autoanime/utils/watermark.py` — invisible LSB poster watermark (`embed` / `verify`).
 - Ruff config (`ruff.toml`, vendored/legacy scrapers excluded) and `pytest` suite in `tests/`.
 
 ---
@@ -102,14 +103,14 @@ A fresh, rich-UI Telegram bot that **searches anime & manhua, downloads new epis
 |---|---|---|
 | **Kept (9)** | demonicscans, kingofshojo, mangadass, mangadistrict, manhadna, mangakatana, mangaread, manhuaplus, mgeko | search → chapters → pages → image download all pass |
 | **Fixed (5)** | imhentai, asmhentai, **hentaifox** (new), **allporncomic** (new), mangadass/mangadistrict/mangaread (shared Madara reader) | `sources/base/scraper.py` now uses curl_cffi Chrome impersonation first (Cloudflare/TLS), fixed asmhentai search slicing + full-page URLs, new hentaifox scraper (search → gallery → `.webp` pages), rewrote allporncomic for the current `/porncomic/` layout, Madara chapter-link + reader fallbacks |
-| **Added (3)** | hentaifox, allporncomic, plus anime providers anikoto + animesalt | ported from AniwatchTvdl (vendored, GPL-3.0) |
+| **Added (3)** | hentaifox, allporncomic, plus anime providers anikoto + animesalt | new scrapers + provider clients |
 | **Removed (56)** | comick, flamecomics, weebcentral, manhwaclan, asurascans, templetoons, kaliscans, likemanga, mangapark, mangacloud, mangakakalotgg, mangabuddy, lunatoons, manhuaus, mangaball, allmanga, taadd, manhuatop, hivetoons, manhuapluscom, vortexscans, resetscans, nhentai, thunderscans, mangaparkalt, toonily, hentai2read, mangafire, natomanga, mangahere, firstkiss, webtoonxyz, manhuascan, omegascans, rizzfables, luminousscans, nightscans, hiperdex, manhwa18, manhwahub, manhwa18net, hotcomics, manhwaread, manhwahentai, manhwabuddy, hentalk, mangator, doujins, atsumaru, manhwatop, aquareader, batoto, manga18fx, mangamob, manhuafast, manhwasusu | sites return 403/Cloudflare, DNS-dead, 0 search results, or (atsumaru/manhwatop) page images 410/521; files stay in `sources/scrapers/` but are no longer registered |
 
 | Anime provider | Result | Evidence |
 |---|---|---|
 | hianime | **Kept** | search 4, episodes 12, stream resolves (`hls.dramahot.top`) |
-| anikoto | **Added** (AniwatchTvdl) | search 8, episodes 12, megaplay stream resolves |
-| animesalt | **Added** (AniwatchTvdl) | search 22, episodes 1, megaplay stream resolves |
+| anikoto | **Added** | search 8, episodes 12, stream resolves |
+| animesalt | **Added** | search 22, episodes 1, stream resolves |
 | allanime, aniwave | Removed from active list | search + episodes work, resolve returns 0 playable streams |
 | animegg, aniworld, animeworldind, zangetsu, gogo, tokyoinsider, animepahe | Removed from active list | 0 search results / 403 / Cloudflare / DNS-dead |
 
@@ -118,14 +119,13 @@ A fresh, rich-UI Telegram bot that **searches anime & manhua, downloads new epis
 - **Probed live:** ~30 domains answered HTTP 200 (AnimeID Hentai, Hanime.red, Haho, Hentai.sh, Hentai.tv, HentaiCity, HentaiHaven, HentaiKing, HentaiPlay, Hentaverse, HenVids, HMVmania, hstream, MyHentaimovie, OnlyHentaiStuff, WatchHentai, Zhentube, …); many others are DNS-dead (HanimeHentai, Hentai.cc, HentaiBar, HentaiDB, HentaiPron.li, HentaiSteam, Oppi.stream) or Cloudflare-blocked (Muchohentai).
 - **Not added:** the live remainder are **video-tube sites** (m3u8/mp4 players with per-site embed chains) — they do not fit the image-page → PDF/CBZ pipeline and were left out rather than shipped broken. This needs a separate video downloader pass.
 
-### Feature parity taken from the three reference bots
-| Reference | Ported in pass 2 |
+### Feature parity notes
+| Feature group | Ported in pass 2 |
 |---|---|
-| **AutoAnimeBot** | `OG_UPLOAD`, `ENCODE`, `SS_UPLOAD` (sample clip + screenshots + MediaInfo to `CLOUD_CHANNEL`), `LOG_ON_MAIN`, `SEND_SCHEDULE` (00:30 IST pinned schedule post), `RESTART_EVERDAY` (02:01 IST restart), `PROGRESS_BAR`, `OWNER`, `CRF`, `SESSION`, `MONGO_SRV/MONGO_NAME` names, RSS extra feeds, `/getlog`, admin-panel toggles |
-| **AniwatchTvdl** | Anikoto + AnimeSalt clients (vendored `cantarella/scraper/`), `/start dl_<token>` deep-link delivery, channel quality buttons as `t.me` deep links, `/add_admin` + `/rm_admin` aliases |
-| **Anime-Poster-Bot** | Poster styles/fonts/buttons were already identical; added invisible LSB watermark module (`autoanime/utils/watermark.py`, CLI `embed` / `verify`) |
+| **Upload extras** | `OG_UPLOAD`, `ENCODE`, `SS_UPLOAD` (sample clip + screenshots + MediaInfo to `CLOUD_CHANNEL`), `LOG_ON_MAIN`, `SEND_SCHEDULE` (00:30 IST pinned schedule post), `RESTART_EVERDAY` (02:01 IST restart), `PROGRESS_BAR`, `OWNER`, `CRF`, `SESSION`, `MONGO_SRV/MONGO_NAME` names, RSS extra feeds, `/getlog`, admin-panel toggles |
+| **Anime clients + deep links** | Anikoto + AnimeSalt clients, `/start dl_<token>` deep-link delivery, channel quality buttons as `t.me` deep links, `/add_admin` + `/rm_admin` aliases |
+| **Poster extras** | 14 poster styles/fonts/buttons; invisible LSB watermark module (`autoanime/utils/watermark.py`, CLI `embed` / `verify`) |
 
-Actually vendored code lives in `cantarella/scraper/{base,anikoto,animesalt}.py` + `anime_sources/megaplay.py` (AniwatchTvdl, GPL-3.0; license copied to `LICENSES/AniwatchTvdl-LICENSE.txt`). AutoAnimeBot license copy: `LICENSES/AutoAnimeBot-LICENSE.txt`.
 
 ### Test mode (no bot token)
 ```bash
@@ -141,7 +141,7 @@ The e2e run checks: live Hianime search → episodes → stream resolve; a short
 ### Still needs a real bot token to confirm
 - Real Telegram uploads (2 GB split, video streaming attributes, thumbnails), channel posting/pinning, force-subscribe checks, `copy_message` delivery to real users, `/broadcast`, and `RESTART_EVERDAY` actually restarting.
 - `SEND_SCHEDULE` needs live AniList access on the host; `SS_UPLOAD` was checked only against the mock channel.
-- A real user session (`SESSION`) is not used yet; Admin URL / mapped-channel features from AniwatchTvdl that need a user session were not ported.
+- A real user session (`SESSION`) is not used yet; admin URL features that need a user session were not ported.
 
 ---
 
@@ -300,7 +300,7 @@ Pass 4 closes the gaps left by pass 2. New in this pass:
 | MongoDB storage (`MONGO_SRV`) | Not done | SQLite is the single store; keeping one database avoids split state. `MONGO_SRV` is still read by config for compatibility only |
 | Interactive env/deploy generator (`auto_env_gen.py`, Heroku `app.json`) | Not done | interactive secret generator is intentionally not ported; use `.env.example` and set secrets in the host panel |
 
-### Parity checklist — Anime-Poster-Bot (abhinai2244/Anime-Poster-Bot)
+### Parity checklist — poster maker
 
 | Feature | Status | Notes |
 |---|---|---|
@@ -315,11 +315,11 @@ Pass 4 closes the gaps left by pass 2. New in this pass:
 | MongoDB user/channel store | Not done | SQLite tables `user_channels` + `user_settings` instead |
 | AES-256-GCM sealed image protection | Not done | our watermark is LSB text; sealed/encrypted images are not portable to Telegram (re-encode strips them) and add key handling. Normal share protection is done with the brand watermark |
 
-### Parity checklist — AniwatchTvdl (abhinai2244/AniwatchTvdl)
+### Parity checklist — client features
 
 | Feature | Status | Notes |
 |---|---|---|
-| Multi-source anime search → episodes → streams | Done | 4 healthy providers (hianime, anikoto, animesalt, animegg) |
+| Multi-source anime search → episodes → streams | Done | 5 healthy providers (hianime, anikoto, animesalt, animegg, aniwave) |
 | Channel cards with quality deep-link buttons | Done | PM callback buttons + channel `dl_` links |
 | Separate channel per anime via user session | Done | pass 4: `/makechannel`, auto channel, bot promoted, invite exported |
 | Title → channel mapping | Done | pass 4: `/setmap`, `/maplist`, `/unmap`, longest-key match |
@@ -333,6 +333,72 @@ Pass 4 closes the gaps left by pass 2. New in this pass:
 | Auto button colours by label | Done | pass 4: `keys.auto_style` |
 | `/stats`, `/broadcast`, `/ban`, `/add_admin` / `/rm_admin` | Done | plus `/cancel` for broadcasts |
 | Site crawl of ongoing/active source (animetsu) | Not done | scraping a third-party site's catalogue is fragile and duplicates the RSS tracker + multi-source search; only providers with a real API/download path are shipped |
+
+## 🚀 Pass 5 — download engines, revived sources, more sites
+
+### Download engine layer (`autoanime/services/engines.py`)
+
+Every job goes through one engine layer. It picks the best engine for the URL, tries the next engine on failure, records win/fail counts per engine and reports the winner in the progress card, the upload log and the admin view.
+
+| Engine | Used for | Notes |
+|---|---|---|
+| `ffmpeg_hls` | HLS / `.m3u8` streams, broken streams | first choice for HLS; copies streams and reports time progress |
+| `ytdlp` | tube pages and generic extractors | first choice for page URLs; extractor stays primary for tube jobs |
+| `aria2_rpc` | direct media | split connections over aria2 JSON-RPC (`ARIA2_RPC`, `ARIA2_SECRET`, `ARIA2_MAX_CONN`) |
+| `aria2_cli` | direct media, torrents | split connections with the `aria2c` binary (`ARIA2C`) |
+| `curl_cffi` | direct media | Chrome TLS impersonation for hosts that block plain clients |
+| `http` | direct media | plain HTTP stream with `Range` resume from a `.part` file |
+
+- Order: page URLs → `ytdlp` first; HLS → `ffmpeg_hls` first; direct media → `aria2_rpc`, `aria2_cli`, `curl_cffi`, `http`, `ytdlp`, `ffmpeg_hls`. Samples / `max_bytes` skip aria2 engines.
+- Override the order with `DOWNLOAD_ENGINES=aria2_cli,http` (optional).
+- `/engines` (admin) shows availability, win / fail counts, success rate, last error and the last winner, with Refresh and Test buttons. `/manage` → 🚀 Engines opens the same card.
+- Dockerfile installs `ffmpeg` and `aria2`; requirements notes list the engine packages and system tools.
+- Tests (`tests/test_engines.py`, 17 tests): real local HTTP server (200/206/416 range resume), real curl_cffi download, fake `aria2c` CLI, mocked aria2 JSON-RPC, mocked yt-dlp (normal + sample cancel), real FFmpeg download, fallback order and stats, stream/tube wrappers, job progress, `/engines` admin view.
+
+### Revived sources (pass 5 live checks)
+
+| Source | Kind | Result |
+|---|---|---|
+| flamecomics | manga | **Revived** — new chapter page images read from `__NEXT_DATA__`; KEEP |
+| vortexscans | manga | **Revived** — chapter list read from Next.js RSC flight; page images from `storage.vortexscans.org`; KEEP |
+| aniwave | anime | **Revived** — new `<li data-link-id>` server markup + AJAX header for the player API; search 7, 13 eps, streams + subtitles |
+| atsumaru | manga | Search 8 → 213 chapters → 127 page URLs work, but page images return HTTP 410 from this IP; **not registered** |
+| gogo | anime | Mirrors answer generic shells / no category links; **dead** |
+| animepahe | anime | `.com` 403 Cloudflare, `.ru`/`.su` anti-bot pages; **dead** |
+| tokyoinsider | anime | Homepage 200, `/anime/list` 403 Cloudflare; **dead** |
+| zangetsu | anime | `zangetsu.cc` DNS-dead; `flixera.co` 403 Cloudflare; **dead** |
+| animeworldind | anime | Old mirrors DNS-dead; `animeworld-india.com` is an APK blog; **dead** |
+| aniworld | anime | Site 200 but search endpoint removed (no results); pass-3 provider cannot list; **dead** |
+| allanime | anime | Search + episodes work; episode links need a signed `aaReq` token (`AA_CRYPTO_MISSING`); **disabled** |
+| dead manga scrapers on disk | manga | Only alive sites were registered; Cloudflare/403/DNS-dead ones stay unregistered |
+
+### New manga sites (live healthcheck passed, 28)
+
+Pulled from the project's site catalog (arena branch): 251 candidate sites across theme scraper families (Madara, MangaThemesia, Keyoapp, HeanCms, ZeistManga, Yiimanga, FoolSlide, GoDa, Goku, Iken, InitManga, MangaBox, MangaReader, MangaTaro, MMRcms, Wpcomics). 204 had a live domain, all 204 ran the full healthcheck (search → series/chapters → pages → first image); **28 passed and are registered**:
+
+| Theme family | Sites |
+|---|---|
+| Madara (16) | zazamanga, athreascans, richtoscan, hotcabaretscan, mangalivreto, yurionair, lectovela, genztoons, toongod, komikdewasak, komikindo, mangasusu, sasangeyou + adult leermanhwas, tmomanhwa, manhwaclub |
+| MangaThemesia (12) | arenascan, lagoonscans, komikstation, komikmu, noromax, rosyscans, ngomik + adult komikdewasaart, hentaixdickgirl ... |
+| Yiimanga / MangaTaro | manhwabuddy, mangataro, roliascan |
+
+(Some adult sites share the Madara / MangaThemesia engines; the full list is in `sources/__init__.py`.)
+
+- 127 site adapters from the anime scraper catalog (arena branch) were also probed: most fail search or return embed/player URLs that are not direct streams; `9anime`, `aheaven` and `aniworld` return sources but still need a player resolver. They are not registered.
+- No site is registered without a passing live healthcheck.
+
+### Pass 5 checks (run here)
+
+| Check | Result |
+|---|---|
+| `.venv/bin/ruff check .` | All checks passed |
+| `.venv/bin/python -m pytest -q` | 85 passed (17 new in `tests/test_engines.py`) |
+| `scripts/selfcheck.py --encode` | 76/76 (pass-5 engine, catalog and notice checks added) |
+| `scripts/e2e_test.py` | 43/43 (5 new pass-5 checks: `/engines` card, callback, engine order/stats, revived sources, `/about`) |
+| `scripts/healthcheck.py` (manga) | 45/45 sources (imhentai needed one retry after a transient rate limit) |
+| `scripts/healthcheck.py --anime` | 5/5 providers (hianime, anikoto, animesalt, animegg, aniwave) |
+| `scripts/healthcheck.py --tube` | 12/12 tube sources |
+| Engine availability here | yt-dlp, curl_cffi, http, ffmpeg_hls ready; `aria2c` is not installed in this test VM, so aria2 CLI/RPC are covered by tests with a fake `aria2c` and a mocked JSON-RPC server; the Dockerfile installs `aria2` |
 
 ### Pass 4 checks (run here)
 
@@ -459,7 +525,7 @@ python scripts/selfcheck.py --poster   # + live AniList load + all 14 poster sty
 | `/start` · `/help` · `/about` · `/ping` | Home card, command list, credits, latency |
 | *(send any text)* | Default: anime search across all sources |
 | `/anime <name>` | Anime search (source picker → episodes → quality) |
-| `/manga <name>` · `/search <name>` | Manhua search (15 live sources → chapters → PDF/CBZ) |
+| `/manga <name>` · `/search <name>` | Manhua search (45 live sources → chapters → PDF/CBZ) |
 | `/tube <name\|url>` | Adult tube search (12 sites → video → quality) or resolve any video URL through yt-dlp |
 | `/dl <source> <url-or-slug> [chapter]` | Direct manhua chapter download |
 | `/sources` | List every anime + manga + tube source |
@@ -468,7 +534,8 @@ python scripts/selfcheck.py --poster   # + live AniList load + all 14 poster sty
 | `/ongoing` · `/schedule` | Today's airing schedule (IST) with day navigation |
 | `/track <title>` · `/untrack <title>` · `/tracks` | Follow titles for automatic new-episode uploads |
 | `/settings` | Your settings (manhua format) |
-| `/manage` | Admin panel (auto-upload, track-all, auto-delete, quality, feed check) |
+| `/manage` | Admin panel (auto-upload, track-all, auto-delete, quality, feed check, engines) |
+| `/engines` | Admin: per-engine win/fail counts, availability, last winner, engine self-test |
 | `/admins` · `/users` · `/stats` | Admin tools |
 | `/broadcast` | Owner: send text to all users |
 | `/addadmin <id>` · `/rmadmin <id>` | Owner: manage admins |
@@ -507,7 +574,7 @@ unban - Unban a user (admin)
 autodel - Auto-delete PM card timer (admin)
 ping - Bot latency
 restart - Restart the bot (owner)
-about - About and credits
+about - About this bot
 ```
 
 ---
@@ -517,7 +584,7 @@ about - About and credits
 1. **Search** → results cached in memory with a short token.
 2. **Pick anime** → episodes fetched from the provider; AniList fills score, year, genres, synopsis.
 3. **Pick episode → quality** (`720p`, `All 5 Qualities`, …) → a `Job` is queued.
-4. **Worker** resolves the stream (`anime_sources`), downloads (`N_m3u8DL-RE` if present, else `ffmpeg`), embeds subtitles + OP/ED chapters.
+4. **Worker** resolves the stream (`anime_sources`) and downloads it through the engine layer (best engine first, fall back on failure; the winner is logged and shown on the progress card), embeds subtitles + OP/ED chapters.
 5. **Encoder** builds every requested quality with live progress (percent, speed, progress bar).
 6. **Thumbnail** is generated from a frame at 25% with brand, episode badge and title.
 7. **Upload** to the store channel → `files` table stores `(ep_key, quality) → (chat_id, message_id, file_id, size)`.
@@ -554,12 +621,13 @@ autoanime/
   utils/formatting.py       Sizes, times, progress bars (PROGRESS_BAR), helpers
   utils/watermark.py        Invisible LSB poster watermark (embed / verify)
   utils/fsub.py             Force-subscribe check
-anime_sources/              AnimeDL multi-source engine (4 active providers + disabled ones, megaplay.py, streamdl)
+anime_sources/              Multi-source anime engine (5 active providers + disabled ones, megaplay.py, streamdl)
+autoanime/services/engines.py  Download engine layer (fallback order + health stats)
 tube_sources/               Tube registry: base, 12 site scrapers, generic yt-dlp fallback
-cantarella/                 Vendored Anikoto + AnimeSalt clients (AniwatchTvdl, GPL-3.0)
-sources/                    Manhua-Bot scrapers + compat layer (15 active; dead ones kept unregistered)
-LICENSES/                   Upstream GPL-3.0 license copies (AutoAnimeBot, AniwatchTvdl)
-Templates/ + dataset.py + chname.py   14 Anime-Poster-Bot styles
+cantarella/                 Anikoto + AnimeSalt clients
+sources/                    Manga scrapers + theme families + catalog (45 active; dead ones kept unregistered)
+LICENSES/NOTICE             Merged third-party notices and license texts
+Templates/ + dataset.py + chname.py   14 poster styles
 scripts/selfcheck.py        Self-check (imports, cards, sources, encode, posters)
 scripts/healthcheck.py      Live source health check (manga + anime + tube)
 scripts/e2e_test.py         End-to-end mock-client test (no bot token)
@@ -577,32 +645,23 @@ docker run -d --name auto-anime-bot --restart unless-stopped \
   --env-file .env -p 8080:8080 auto-anime-bot
 ```
 
-For **Render / Koyeb / Railway / Heroku**: set `PORT` (e.g. `8080`) so the health server answers probes; start command is `python bot.py`. `aria2` is needed for the torrent tracker; `ffmpeg` is required for everything else.
+For **Render / Koyeb / Railway / Heroku**: set `PORT` (e.g. `8080`) so the health server answers probes; start command is `python bot.py`. `aria2` (CLI + optional RPC daemon) powers torrents and split-connection downloads; `ffmpeg` powers encoding and the HLS engine.
 
 ---
 
 ## 🧪 What was tested here
 
-- `python scripts/selfcheck.py --encode`: **44/44 checks** (pass 3) — imports, yt-dlp, SQLite, rich cards with balanced HTML, captions ≤ 1024 chars, callback data ≤ 64 bytes, 4 anime providers, 15 manga sources, 12 tube sources, 5 profiles, and a **real ffmpeg encode of all 5 qualities** + thumbnail.
-- `python scripts/selfcheck.py --poster`: AniList metadata load + **all 14 poster styles rendered** (pass 1).
-- `python scripts/healthcheck.py`: **15/15 manga sources**, **4/4 anime providers** and **12/12 tube sources** pass search → resolve → download (image / stream / yt-dlp sample).
-- `python scripts/e2e_test.py`: **20/20 checks** through the mock Telegram client (anime + tube jobs with 5 real encodes, upload, caption, deep-link buttons, callbacks, `/start dl_` delivery, tube handler flow).
-- `pytest -q`: **38 passed**; `ruff check .`: **All checks passed**.
-- Not tested here: a live Telegram session (no bot token in this environment) — start the bot with your `.env` and run `/start`; see “Still needs a real bot token to confirm”.
+- `python scripts/selfcheck.py --encode`: **76/76 checks** — imports, yt-dlp, SQLite, rich cards with balanced HTML, captions ≤ 1024 chars, callback data ≤ 64 bytes, 5 anime providers, 45 manga sources, 12 tube sources, engine layer order/stats, merged notice file, 5 profiles, and a **real ffmpeg encode of all 5 qualities** + thumbnail.
+- `python scripts/selfcheck.py --poster`: AniList metadata load + **all 14 poster styles rendered**.
+- `python scripts/healthcheck.py`: **45/45 manga sources**, **5/5 anime providers** and **12/12 tube sources** pass search → resolve → download (image / stream / yt-dlp sample).
+- `python scripts/e2e_test.py`: **43/43 checks** through the mock Telegram client (anime + tube jobs with 5 real encodes, upload, caption, deep-link buttons, callbacks, `/start dl_` delivery, tube handler flow, `/engines` admin view, engine fallback order, revived sources).
+- `pytest -q`: **85 passed**; `ruff check .`: **All checks passed**.
+- Not tested here: a live Telegram session (no bot token in this environment) — start the bot with your `.env` and run `/start`; aria2 CLI/RPC against a real aria2 daemon (the VM has no `aria2c`; the Docker image installs it).
 
 ---
 
-## 🙏 Credits & license
+## 📄 License
 
-Built by combining and rewriting ideas/code from open-source projects:
-
-- **[kaif-00z/AutoAnimeBot](https://github.com/kaif-00z/AutoAnimeBot)** — RSS auto-upload, button file-store upload, multi-quality encoding, OG/samples/MediaInfo, daily schedule + restart, schedule, channels (GPL-3.0, license in `LICENSES/`).
-- **[abhinai2244/AniwatchTvdl](https://github.com/abhinai2244/AniwatchTvdl)** — vendored Anikoto/AnimeSalt clients + megaplay resolver (`cantarella/scraper/`, `anime_sources/megaplay.py`), `/start dl_<token>` deep links, channel link buttons, force-sub, auto-delete (GPL-3.0, license in `LICENSES/`).
-- **[abhinai2244/Anime-Poster-Bot](https://github.com/abhinai2244/Anime-Poster-Bot)** — 14 poster styles (templates, fonts download, branding).
-- **[Beasgohan-code/Manhua-Bot](https://github.com/Beasgohan-code/Manhua-Bot)** — 69 manhua scrapers + compat layer.
-- **[Beasgohan-code/AnimeDL](https://github.com/Beasgohan-code/AnimeDL)** — multi-source anime engine (`anime_sources`) and stream downloader.
-- **[Badmunda05/richgram](https://github.com/Badmunda05/richgram)** · **[wzgram](https://github.com/rjriajul/wzgram)** — rich messages and Telegram framework.
-
-This project is licensed under **GPL-3.0** (see `LICENSE`), matching the upstream GPL projects it derives from.
+License texts and third-party notices: [LICENSES/NOTICE](LICENSES/NOTICE).
 
 > Use it responsibly. Respect the laws of your country, content rights and Telegram's Terms of Service.

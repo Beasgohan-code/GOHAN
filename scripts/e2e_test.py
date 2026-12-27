@@ -598,6 +598,46 @@ async def run() -> int:
         for k, v in old_cfg3.items():
             setattr(config, k, v)
 
+    # ---- 19. pass 5: /engines admin view + engine layer + revived sources --------
+    from autoanime.services import engines as _engines
+    from autoanime.services.anime_search import available_anime_sources as _avail_anime
+    _engines.reset_stats()
+    _engines.record("http", True)
+    _engines.record("aria2_cli", False, "e2e probe")
+    msg = MockMessage(90, MockChat(OWNER), text="/engines", from_user=user)
+    await admin_handlers.engines_cmd(mock, msg)
+    eng_cards = [m for m in mock.find(OWNER) if "Download engines" in (m.text or "")]
+    eng_text = eng_cards[-1].text if eng_cards else ""
+    step(bool(eng_cards) and "ffmpeg_hls" in eng_text and "aria2_cli" in eng_text
+         and "e2e probe" in eng_text,
+         "/engines admin view shows per-engine win/fail counts + last error")
+    cb = MockCallbackQuery(data="adm:engines", from_user=user,
+                           message=MockMessage(91, MockChat(OWNER), text="manage"))
+    await admin_handlers.cb_admin(mock, cb, "engines", "")
+    step(bool(mock.edits) and "Download engines" in (mock.edits[-1].get("text") or ""),
+         "manage -> engines callback refreshes the engine card")
+    order_ok = (_engines.order_for("https://cdn.example/master.m3u8")[0] == "ffmpeg_hls"
+                and _engines.order_for("https://cdn.example/ep.mp4")[:2] == ["aria2_rpc", "aria2_cli"]
+                and _engines.order_for("https://tube.example/watch/1", kind="tube_page")[0] == "ytdlp"
+                and "aria2_cli" not in _engines.order_for("https://cdn.example/ep.mp4", max_bytes=1))
+    step(order_ok and _engines.stats()["engines"]["http"]["success"] == 1
+         and _engines.stats()["engines"]["aria2_cli"]["failure"] == 1,
+         "engine fallback order by source kind + stats counters")
+    from autoanime.services import manga as _manga_svc
+    an_ids = [sid for sid, _ in _avail_anime()]
+    manga_ids = [m["id"] for m in _manga_svc.list_manga_sources(include_adult=True)]
+    step("aniwave" in an_ids and "gogo" not in an_ids and len(manga_ids) >= 45
+         and {"flamecomics", "vortexscans", "zazamanga", "lectovela"} <= set(manga_ids),
+         "pass 5 revived + catalog sources registered (5 anime, 45+ manga)")
+    from autoanime.handlers.start import about_cmd
+    msg = MockMessage(92, MockChat(OWNER), text="/about", from_user=user)
+    await about_cmd(mock, msg)
+    about_cards = [m for m in mock.find(OWNER) if "About" in (m.text or "") or "About this bot" in (m.text or "")]
+    about_text = about_cards[-1].text if about_cards else ""
+    step("Download engines" in about_text and "Credits" not in about_text and "GPL" not in about_text,
+         "/about shows engines and no credits/license block")
+    _engines.reset_stats()
+
     # ---- summary --------------------------------------------------------------
     passed = sum(1 for ok, _, _ in RESULTS if ok)
     total = len(RESULTS)

@@ -47,7 +47,7 @@ HELP_COMMANDS = [
     ("autodel <secs>", "Auto-delete the PM card after N seconds"),
     ("ping", "Check bot latency"),
     ("restart", "Restart the bot (owner)"),
-    ("about", "About and credits"),
+    ("about", "About this bot"),
     ("engines", "Download engine health and fallback stats (admin)"),
     ("favorites", "Your saved anime (❤ on any episode list)"),
     ("cancel", "Cancel the current prompt or broadcast"),
@@ -75,7 +75,7 @@ async def _home_stats() -> dict:
 
 
 async def deliver_deeplink(client, chat_id: int, payload: str) -> tuple[bool, str] | None:
-    """Handle /start dl_<token> deep links (AniwatchTvdl channel buttons).
+    """Handle /start dl_<token> deep links from channel quality buttons.
 
     Returns None when the payload is not a file link, else (ok, message).
     """
@@ -123,24 +123,21 @@ async def help_cmd(client, message) -> None:
 async def about_cmd(client, message) -> None:
     if not await gate(client, message):
         return
+    from autoanime.services import engines as engine_layer
+    avail = engine_layer.availability()
+    ready = [name for name, (ok, _d) in avail.items() if ok]
     body = (
         f"<p><b>{richgram.rich_esc(config.BOT_NAME)}</b> v{config.VERSION}</p>"
         + richgram.rich_kv_table([
-            ("🎬 Anime engine", "AnimeDL multi-source providers"),
-            ("📚 Manga engine", "Manhua-Bot scrapers + compat layer"),
-            ("🔞 Tube engine", "yt-dlp + site scrapers (search → stream → 5 qualities)"),
-            ("🎨 Posters", "Anime-Poster-Bot 14 styles"),
-            ("📡 Auto upload", "AutoAnimeBot RSS tracker + button file store"),
-            ("💎 Rich UI", "wzgram + richgram (Bot API 10.x)"),
+            ("🎬 Anime engine", "multi-source providers (search → episodes → streams)"),
+            ("📚 Manga engine", "site scrapers + compat layer (search → chapters → pages)"),
+            ("🔞 Tube engine", "site scrapers + generic extractor (search → stream → encode)"),
+            ("🚀 Download engines", f"{len(ready)} ready · {' · '.join(ready)}"),
+            ("🎨 Posters", "14 poster styles"),
+            ("📡 Auto upload", "RSS tracker + button file store"),
+            ("💎 Rich UI", "rich messages + styled buttons"),
             ("🧩 Encode", "FFmpeg · 5 qualities per episode"),
         ])
-        + richgram.rich_details("🙏 Credits", richgram.rich_list([
-            "kaif-00z/AutoAnimeBot — RSS auto-upload, button uploads, quality set",
-            "abhinai2244/AniwatchTvdl — scrapers + UI ideas",
-            "abhinai2244/Anime-Poster-Bot — 14 poster styles",
-            "Beasgohan-code/Manhua-Bot — manhua scrapers",
-            "Beasgohan-code/AnimeDL — anime multi-source engine",
-        ]))
     )
     await send_card(
         client, message.chat.id,

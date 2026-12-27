@@ -7,7 +7,45 @@ EXPECTED_MANGA = {
     "flamecomics", "vortexscans",
     "demonicscans", "kingofshojo", "mangadass", "mangadistrict", "manhadna",
     "mangakatana", "mangaread", "manhuaplus", "mgeko", "manhwatop",
+    "zazamanga",
+    "athreascans",
+    "richtoscan",
+    "manhwabuddy",
+    "tmomanhwa",
+    "leermanhwas",
+    "arenascan",
+    "lagoonscans",
+    "lectovela",
+    "genztoons",
+    "mangataro",
+    "roliascan",
+    "toongod",
+    "manhwaclub",
+    "hentaixdickgirl",
+    "hotcabaretscan",
+    "mangalivreto",
+    "yurionair",
+    "ngomik",
+    "komikdewasaart",
+    "komikdewasak",
+    "komikindo",
+    "komikmu",
+    "komikstation",
+    "mangasusu",
+    "noromax",
+    "rosyscans",
+    "sasangeyou",
     "imhentai", "asmhentai", "hentaifox", "allporncomic", "pornhwaz",
+    "hentaixdickgirl",
+    "komikdewasaart",
+    "komikdewasak",
+    "komikindo",
+    "komikmu",
+    "leermanhwas",
+    "mangasusu",
+    "manhwaclub",
+    "sasangeyou",
+    "tmomanhwa",
 }
 EXPECTED_ANIME = ["hianime", "anikoto", "animesalt", "animegg", "aniwave"]
 
@@ -19,7 +57,18 @@ def test_manga_registry_only_healthy_sources():
 
 def test_adult_flag_and_filter():
     adult = {s["id"] for s in manga_service.list_manga_sources(include_adult=True) if s["adult"]}
-    assert adult == {"imhentai", "asmhentai", "hentaifox", "allporncomic", "pornhwaz"}
+    assert adult == {"imhentai", "asmhentai", "hentaifox", "allporncomic", "pornhwaz",
+                     "hentaixdickgirl",
+                     "komikdewasaart",
+                     "komikdewasak",
+                     "komikindo",
+                     "komikmu",
+                     "leermanhwas",
+                     "mangasusu",
+                     "manhwaclub",
+                     "sasangeyou",
+                     "tmomanhwa",
+    }
     non_adult = {s["id"] for s in manga_service.list_manga_sources(include_adult=False)}
     assert "hentaifox" not in non_adult and "manhuaplus" in non_adult
 

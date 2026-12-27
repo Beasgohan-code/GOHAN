@@ -18,6 +18,16 @@ log = logging.getLogger("autoanime.manga")
 
 ADULT_SOURCES = {
     "imhentai", "asmhentai", "hentaifox", "allporncomic", "pornhwaz",
+    "hentaixdickgirl",
+    "komikdewasaart",
+    "komikdewasak",
+    "komikindo",
+    "komikmu",
+    "leermanhwas",
+    "mangasusu",
+    "manhwaclub",
+    "sasangeyou",
+    "tmomanhwa",
 }
 
 _REGISTRY: dict[str, dict] | None = None
