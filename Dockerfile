@@ -19,6 +19,7 @@ RUN mkdir -p data data/downloads fonts Templates/fonts
 
 # optional: N_m3u8DL-RE binary (streamdl falls back to ffmpeg when absent)
 # RUN python scripts/fetch_binary.py
+# optional extra accelerators (already apt-installed above): axel, wget2; you-get via pip (requirements.txt)
 
 EXPOSE 8080
 CMD ["python", "bot.py"]

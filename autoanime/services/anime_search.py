@@ -4,10 +4,30 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
 import config
 from anime_sources import search_provider
 from anime_sources.base import SOURCE_NAMES, get_provider
+
+# Short TTL cache for search/episode results.
+_CACHE: dict[str, tuple[float, object]] = {}
+_CACHE_TTL = 120.0
+
+
+def _cache_get(key: str):
+    item = _CACHE.get(key)
+    if not item:
+        return None
+    ts, val = item
+    if time.time() - ts > _CACHE_TTL:
+        _CACHE.pop(key, None)
+        return None
+    return val
+
+
+def _cache_set(key: str, val) -> None:
+    _CACHE[key] = (time.time(), val)
 
 log = logging.getLogger("autoanime.anime")
 
@@ -52,6 +72,10 @@ async def search_anime(query: str, source: str = "all", limit: int | None = None
     query = str(query or "").strip()
     if not query:
         return []
+    cache_key = f"search:{source}:{query}:{limit}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
     limit = limit or config.MAX_RESULTS
     providers = [source] if source and source != "all" else [s for s, _ in available_anime_sources()]
     tasks = [_search_one(pid, query) for pid in providers]
@@ -72,7 +96,9 @@ async def search_anime(query: str, source: str = "all", limit: int | None = None
                 "provider": pid,
                 "type": r.get("type") or pid,
             })
-    return results[:limit]
+    out = results[:limit]
+    _cache_set(cache_key, out)
+    return out
 
 
 async def get_episodes(provider_id: str, anime_id: str) -> list[dict]:
@@ -87,6 +113,10 @@ async def get_episodes(provider_id: str, anime_id: str) -> list[dict]:
             for e in eps
         ]
 
+    cache_key = f"eps:{provider_id}:{anime_id}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
     eps = None
     last_exc: Exception | None = None
     for attempt in (1, 2):
@@ -106,7 +136,8 @@ async def get_episodes(provider_id: str, anime_id: str) -> list[dict]:
         eps.sort(key=lambda e: float(e["number"]))
     except ValueError:
         pass
-    return eps
+    _cache_set(cache_key, eps or [])
+    return eps or []
 
 
 def provider_display(provider_id: str) -> str:
