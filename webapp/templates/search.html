@@ -1,39 +1,35 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Search - Auto-Anime-Bot</title>
-<style>
-body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#0b0f19;color:#e6edf3;padding:1.5rem}
-input{padding:.7rem 1rem;border-radius:10px;border:1px solid #1f2a44;background:#131a2b;color:#e6edf3;width:min(480px,90vw)}
-button{padding:.7rem 1.2rem;border:0;border-radius:10px;background:#5865f2;color:#fff;font-weight:600;cursor:pointer;margin-left:.4rem}
-.results{margin-top:1.5rem;display:grid;gap:.8rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
-.card{background:#131a2b;border:1px solid #1f2a44;border-radius:12px;padding:1rem}
-</style>
-</head>
-<body>
-<h1>Search</h1>
-<div>
-  <input id="q" placeholder="Solo Leveling">
-  <button onclick="run('anime')">Anime</button>
-  <button onclick="run('manga')" style="background:#1f6feb">Manga</button>
-</div>
-<div id="results" class="results"></div>
+{% extends "base.html" %}
+{% block title %}Search{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">Search</h1>
+<form id="searchForm" class="flex gap-2 mb-4">
+  <input id="q" name="q" class="flex-1 bg-gray-800 rounded px-3 py-2" placeholder="Search..." value="{{ q or '' }}">
+  <select id="kind" name="kind" class="bg-gray-800 rounded px-2">
+    <option value="anime">Anime</option>
+    <option value="manga">Manga</option>
+    <option value="tube">Tube</option>
+  </select>
+  <button class="bg-cyan-600 px-4 py-2 rounded">Search</button>
+</form>
+<div id="results" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+{% endblock %}
+{% block scripts %}
 <script>
-async function run(kind){
-  const q=document.getElementById('q').value.trim();
-  if(!q) return;
-  const r=await fetch('/api/search/'+kind+'?q='+encodeURIComponent(q));
-  const d=await r.json();
-  const box=document.getElementById('results');box.innerHTML='';
-  (d.results||[]).forEach(x=>{
-    const c=document.createElement('div');c.className='card';
-    c.innerHTML=`<h3>${x.title||'?'}</h3><p>${x.source||x.url||''}</p>`;
-    box.appendChild(c);
+document.getElementById('searchForm').addEventListener('submit', async function(ev){
+  ev.preventDefault();
+  const q = document.getElementById('q').value;
+  const kind = document.getElementById('kind').value;
+  const res = await fetch('/api/search?q=' + encodeURIComponent(q) + '&kind=' + encodeURIComponent(kind));
+  const data = await res.json();
+  const root = document.getElementById('results');
+  root.innerHTML = '';
+  (data.results||[]).forEach(function(it){
+    const card = document.createElement('div');
+    card.className = 'bg-gray-800 rounded p-3';
+    card.innerHTML = '<div class="font-semibold">' + (it.title||'') + '</div><div class="text-xs text-gray-400">' + (it.provider||it.source||'') + '</div>';
+    root.appendChild(card);
   });
-  if(!(d.results||[]).length) box.innerHTML='<div class="card">No results.</div>';
-}
+});
 </script>
-</body>
-</html>
+{% endblock %}
+PY

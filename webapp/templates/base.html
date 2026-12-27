@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Auto Anime Bot{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @media (prefers-reduced-motion: reduce) { .motion { animation: none !important; transition: none !important; } }
+    body { background: #0b0f19; color: #e5e7eb; }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body class="min-h-screen flex flex-col">
+  <nav class="bg-gray-900 border-b border-gray-800 px-4 py-3 flex items-center gap-4">
+    <a href="/" class="font-bold text-cyan-400">Auto Anime Bot</a>
+    <a href="/search" class="text-sm">Search</a>
+    <a href="/jobs" class="text-sm">Jobs</a>
+    <a href="/history" class="text-sm">History</a>
+    <a href="/favorites" class="text-sm">Favorites</a>
+    <a href="/pricing" class="text-sm">Pricing</a>
+    <span class="ml-auto text-sm">
+      {% if user %}<a href="/profile" class="mr-3">{{ user.username or user.id }}</a><a href="/logout">Sign out</a>
+      {% else %}<a href="/login">Sign in</a>{% endif %}
+    </span>
+  </nav>
+  {% if flash %}<div class="bg-cyan-900 text-cyan-100 px-4 py-2 text-sm">{{ flash }}</div>{% endif %}
+  <main class="flex-1 container mx-auto px-4 py-6">{% block content %}{% endblock %}</main>
+  <footer class="border-t border-gray-800 px-4 py-3 text-xs text-gray-500 text-center">Credits: LICENSES/NOTICE</footer>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mojs/core@1.7.2/dist/mo.umd.js"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
+PY

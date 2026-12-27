@@ -1,51 +1,38 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Auto-Anime-Bot Web</title>
-<style>
-body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#0b0f19;color:#e6edf3}
-.hero{min-height:70vh;display:grid;place-items:center;text-align:center;padding:4rem 1rem}
-h1{font-size:clamp(2rem,6vw,4rem);margin:.2rem}
-.tag{opacity:.8;max-width:640px;margin:0 auto 1.5rem}
-.btn{display:inline-block;padding:.8rem 1.4rem;border-radius:12px;background:#5865f2;color:#fff;text-decoration:none;font-weight:600;margin:.3rem}
-.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));padding:2rem;max-width:1100px;margin:auto}
-.card{background:#131a2b;border:1px solid #1f2a44;border-radius:14px;padding:1.2rem}
-#three{position:fixed;inset:0;z-index:-1;opacity:.5}
-</style>
-</head>
-<body>
-<canvas id="three"></canvas>
-<section class="hero">
-  <div>
-    <h1 id="title">Auto-Anime-Bot</h1>
-    <p class="tag">Search, download and encode anime, manga and tube videos. Ten engines with automatic fallback. Premium plans via Telegram Stars.</p>
-    <a class="btn" href="/search">Start searching</a>
-    <a class="btn" href="/dashboard" style="background:#1f6feb">Open dashboard</a>
-    <div style="margin-top:1rem">
-      <script async src="https://telegram.org/js/telegram-widget.js?22" data-telegram-login="YOUR_BOT_USERNAME" data-size="large" data-auth-url="/auth/telegram"></script>
-    </div>
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block content %}
+<section class="text-center py-10">
+  <div id="hero" class="h-48 mb-6"></div>
+  <h1 class="text-3xl font-bold mb-2">Auto Anime Bot</h1>
+  <p class="text-gray-400 mb-4">Search, download, encode and share anime, manga and tube videos.</p>
+  <p class="text-sm text-gray-500">Jobs done: <span id="jobsdone">{{ jobs_done }}</span></p>
+  <div class="mt-6 flex justify-center gap-3">
+    <a href="/search" class="bg-cyan-600 px-4 py-2 rounded">Search</a>
+    <a href="/pricing" class="border border-gray-700 px-4 py-2 rounded">Pricing</a>
   </div>
 </section>
-<section class="grid">
-  <div class="card"><h3>10 engines</h3><p>yt-dlp, aria2, curl_cffi, you-get, Wget2, Axel, N_m3u8DL-RE, FFmpeg HLS and more, with automatic fallback.</p></div>
-  <div class="card"><h3>5 qualities</h3><p>480p, 720p, 1080p, 1080p HEVC and 4K, each with a thumbnail.</p></div>
-  <div class="card"><h3>Live logs</h3><p>Owner dashboard shows engine stats, source health and a live log stream.</p></div>
-  <div class="card"><h3>Premium</h3><p>Free, Pro and Ultra plans paid with Telegram Stars.</p></div>
-</section>
-<script src="https://cdn.jsdelivr.net/npm/mojs@0.288.2/dist/mo.umd.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+{% endblock %}
+{% block scripts %}
 <script>
-anime({targets:'#title',opacity:[0,1],translateY:[-20,0],duration:900,easing:'easeOutExpo'});
-const scene=new THREE.Scene();const cam=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.1,100);cam.position.z=6;
-const ren=new THREE.WebGLRenderer({canvas:document.getElementById('three'),alpha:true});ren.setSize(innerWidth,innerHeight);
-const g=new THREE.IcosahedronGeometry(2,1);const m=new THREE.MeshBasicMaterial({color:0x5865f2,wireframe:true,opacity:.35,transparent:true});
-const mesh=new THREE.Mesh(g,m);scene.add(mesh);
-function loop(){requestAnimationFrame(loop);mesh.rotation.x+=.003;mesh.rotation.y+=.004;ren.render(scene,cam);}
-loop();
-window.addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight);});
+(function(){
+  var prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (prefersReduced) return;
+  var container = document.getElementById('hero');
+  if (!container || typeof THREE === 'undefined') return;
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(75, container.clientWidth/container.clientHeight, 0.1, 1000);
+  var renderer = new THREE.WebGLRenderer({ alpha: true });
+  renderer.setSize(container.clientWidth, container.clientHeight);
+  container.appendChild(renderer.domElement);
+  var geo = new THREE.TorusKnotGeometry(1, 0.3, 100, 16);
+  var mat = new THREE.MeshNormalMaterial();
+  var mesh = new THREE.Mesh(geo, mat);
+  scene.add(mesh);
+  camera.position.z = 4;
+  function animate(){ requestAnimationFrame(animate); mesh.rotation.x += 0.01; mesh.rotation.y += 0.01; renderer.render(scene, camera); }
+  animate();
+})();
+if (typeof anime !== 'undefined') { anime({ targets: 'h1', opacity: [0,1], translateY: [20,0], duration: 800 }); }
 </script>
-</body>
-</html>
+{% endblock %}
+PY
