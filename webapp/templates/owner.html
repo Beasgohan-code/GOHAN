@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Owner{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">Owner dashboard</h1>
+<div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+  <div class="bg-gray-800 rounded p-3">Users: {{ total_users or 0 }}</div>
+</div>
+<table class="w-full text-sm"><thead><tr><th>Engine</th><th>Win</th><th>Fail</th></tr></thead><tbody id="eng"></tbody></table>
+{% endblock %}
