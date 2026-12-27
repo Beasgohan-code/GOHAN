@@ -375,15 +375,20 @@ def make_thumbnail(video_path: str | Path, out_path: str | Path, *,
     try:
         if duration is None or duration <= 0:
             duration = probe_media(video_path)["duration"]
-        ts = max(1.0, (duration or 60.0) * at_percent)
-        cmd = [config.FFMPEG, "-y", "-hide_banner", "-loglevel", "error",
-               "-ss", f"{ts:.2f}", "-i", str(video_path),
-               "-frames:v", "1", "-q:v", "2", str(tmp_frame)]
-        proc = subprocess.run(cmd, capture_output=True, timeout=120)
-        if proc.returncode != 0 or not tmp_frame.exists():
-            tmp_frame = out_path.with_suffix(".frame2.jpg")
-            cmd[cmd.index("-ss"):cmd.index("-ss") + 2] = ["-ss", "0"]
-            subprocess.run(cmd, capture_output=True, timeout=120)
+        # Prefer ~3 seconds (clear frame), then 25%, then first frame.
+        ts_candidates = [3.0, max(1.0, (duration or 60.0) * at_percent), 0.0]
+        for ts in ts_candidates:
+            cmd = [config.FFMPEG, "-y", "-hide_banner", "-loglevel", "error",
+                   "-ss", f"{ts:.2f}", "-i", str(video_path),
+                   "-frames:v", "1", "-q:v", "2", str(tmp_frame)]
+            proc = subprocess.run(cmd, capture_output=True, timeout=120)
+            if proc.returncode == 0 and tmp_frame.exists() and tmp_frame.stat().st_size > 500:
+                break
+            try:
+                if tmp_frame.exists():
+                    tmp_frame.unlink()
+            except OSError:
+                pass
         if not tmp_frame.exists():
             return None
 
