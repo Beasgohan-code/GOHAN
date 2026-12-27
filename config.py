@@ -171,6 +171,7 @@ ANIMEDL_ANIWATCH_URL = _get("ANIMEDL_ANIWATCH_URL", "")
 # Misc
 # ============================================================================
 PORT = _int("PORT", 0)
+KEEP_ALIVE = _get("KEEP_ALIVE", "")
 LOG_LEVEL = _get("LOG_LEVEL", "INFO").upper()
 MAX_RESULTS = _int("MAX_RESULTS", 12)
 MANGA_SEARCH_TIMEOUT = _int("MANGA_SEARCH_TIMEOUT", 14)
@@ -219,6 +220,7 @@ SAMPLE_ANIME_ID = _int("SAMPLE_ANIME_ID", 1535)
 SAMPLES_DIR = BASE_DIR / "samples"
 FANART_API_KEY = _get("FANART_API_KEY", "")
 TMDB_API_KEY = _get("TMDB_API_KEY", "")
+WEB_PANEL_TOKEN = _get("WEB_PANEL_TOKEN", "")
 REMBG_MODEL = _get("REMBG_MODEL", "")
 FONT_DIR = BASE_DIR / "fonts"
 FONT_DIR.mkdir(exist_ok=True)

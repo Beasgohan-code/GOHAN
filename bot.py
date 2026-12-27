@@ -127,8 +127,14 @@ async def amain() -> None:
     except Exception as exc:  # noqa: BLE001
         log.warning("font check failed: %s", exc)
 
-    if config.PORT:
-        _start_health_server(config.PORT)
+    if config.PORT or config.KEEP_ALIVE:
+        try:
+            from Keep_alive import start as _start_keep_alive
+            _start_keep_alive(url=config.KEEP_ALIVE, port=config.PORT)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("keep-alive not started: %s", exc)
+            if config.PORT:
+                _start_health_server(config.PORT)
 
     app = Client(
         "autoanime",

@@ -653,6 +653,18 @@ For **Render / Koyeb / Railway / Heroku**: set `PORT` (e.g. `8080`) so the healt
 
 ---
 
+## 🚀 Deploy on Render
+
+1. Fork / push this repo to GitHub.
+2. In Render, click **New → Web Service** and connect the repo.
+3. Choose **Docker** as the runtime (Render reads the included `Dockerfile`, which installs `aria2` and `ffmpeg`).
+4. Set these environment variables in the Render dashboard:
+   - Required: `API_ID`, `API_HASH`, `BOT_TOKEN`, `OWNER_ID`
+   - Optional: `SESSION` (Telethon user session), `KEEP_ALIVE` (self-ping URL or `1`), `PORT` (default `8080`)
+   - Channels / branding / encode settings as needed (see Environment variables above).
+5. Pick a plan. The **free plan sleeps after 15 minutes of no HTTP traffic**; set `KEEP_ALIVE` to your Render URL to reduce sleeps, or use the **Background Worker** plan, which fits this bot better (no sleep, no port needed).
+6. Deploy. The health page is served on `PORT` (e.g. `https://your-service.onrender.com/`).
+
 ## 🧪 What was tested here
 
 - `python scripts/selfcheck.py --encode`: **76/76 checks** — imports, yt-dlp, SQLite, rich cards with balanced HTML, captions ≤ 1024 chars, callback data ≤ 64 bytes, 5 anime providers, 45 manga sources, 12 tube sources, engine layer order/stats, merged notice file, 5 profiles, and a **real ffmpeg encode of all 5 qualities** + thumbnail.
