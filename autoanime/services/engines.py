@@ -48,6 +48,19 @@ ENGINE_LABELS = {
     "axel": "Axel",
     "nm3u8dlre": "N_m3u8DL-RE",
 }
+# Capability set per engine: direct file, HLS, DASH, range resume, parallel.
+ENGINE_CAPS = {
+    "ytdlp": {"direct": True, "hls": True, "dash": True, "resume": True, "parallel": True},
+    "aria2_rpc": {"direct": True, "hls": False, "dash": False, "resume": True, "parallel": True},
+    "aria2_cli": {"direct": True, "hls": False, "dash": False, "resume": True, "parallel": True},
+    "curl_cffi": {"direct": True, "hls": False, "dash": False, "resume": True, "parallel": False},
+    "http": {"direct": True, "hls": False, "dash": False, "resume": True, "parallel": False},
+    "ffmpeg_hls": {"direct": True, "hls": True, "dash": True, "resume": False, "parallel": False},
+    "you_get": {"direct": True, "hls": True, "dash": False, "resume": True, "parallel": False},
+    "wget2": {"direct": True, "hls": False, "dash": False, "resume": True, "parallel": True},
+    "axel": {"direct": True, "hls": False, "dash": False, "resume": True, "parallel": True},
+    "nm3u8dlre": {"direct": True, "hls": True, "dash": True, "resume": True, "parallel": True},
+}
 ENGINE_NAMES = list(ENGINE_LABELS)
 _SAMPLE_OK = ("ytdlp", "ffmpeg_hls", "curl_cffi", "http")  # engines that can stop early
 
@@ -679,8 +692,8 @@ def download(url: str, dest_dir: str | Path, filename: str, *, headers: dict | N
         try:
             res = fn(url, dest, headers or {}, progress_q, sample_secs, max_bytes)
         except EngineUnavailable as exc:
-            log.debug("engine %s skipped: %s", name, exc)
-            tried.append({"engine": name, "ok": False, "skipped": str(exc)})
+            log.info("engine %s skipped (not available): %s", name, exc)
+            tried.append({"engine": name, "ok": False, "skipped": str(exc), "caps": ENGINE_CAPS.get(name, {})})
             continue
         except Exception as exc:  # noqa: BLE001
             err = str(exc)[:300]
