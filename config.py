@@ -144,6 +144,9 @@ PROGRESS_BAR = _get("PROGRESS_BAR", "")                  # "filled,empty" chars 
 FSUB_LINK_EXPIRY = _int("FSUB_LINK_EXPIRY", 0)
 WATERMARK_KEY = _get("WATERMARK_KEY", "")                # invisible poster watermark (Anime-Poster-Bot)
 MAX_CHANNELS = _int("MAX_CHANNELS", 10)
+MAPPING_BATCH_MODE = _bool("MAPPING_BATCH_MODE", True)  # mapped channel: one card per job
+MAX_RANGE_EPISODES = _int("MAX_RANGE_EPISODES", 100)    # cap for "1-12" / "all" range jobs
+LOG_FILE = _get("LOG_FILE", "")                        # empty = DATA_DIR/AutoAnimeBot.log
 SAMPLE_FROM_INSTANT = _bool("SAMPLE_FROM_INSTANT", False)
 # MongoDB names accepted for configuration parity (SQLite stays the store)
 MONGO_SRV = _get("MONGO_SRV", "") or _get("MONGO_URL", "")

@@ -42,12 +42,13 @@ async def gate(client, message) -> bool:
     if await db.is_banned(user_id):
         await send_card(client, chat_id, cards.banned_card())
         return False
+    if config.ALLOWED_USERS and user_id not in config.ALLOWED_USERS and not await is_admin(user_id):
+        await send_card(client, chat_id, cards.simple_card(
+            "🔒 Private bot", "This bot is limited to allowed users."))
+        return False
     if not await fsub.is_subscribed(client, user_id):
-        await send_card(
-            client, chat_id,
-            cards.fsub_card(fsub.channel_link()),
-            cards.fsub_buttons(fsub.channel_link()),
-        )
+        links = await fsub.links()
+        await send_card(client, chat_id, cards.fsub_card(links), cards.fsub_buttons(links))
         return False
     return True
 
@@ -60,6 +61,12 @@ async def gate_callback(client, callback) -> bool:
         except Exception:
             pass
         return False
+    if config.ALLOWED_USERS and user_id not in config.ALLOWED_USERS and not await is_admin(user_id):
+        try:
+            await callback.answer("This bot is limited to allowed users.", show_alert=True)
+        except Exception:
+            pass
+        return False
     if not await fsub.is_subscribed(client, user_id):
         try:
             await callback.answer("Please join the channel first.", show_alert=True)
@@ -67,8 +74,8 @@ async def gate_callback(client, callback) -> bool:
             pass
         msg = getattr(callback, "message", None)
         if msg is not None:
-            await send_card(client, msg.chat.id, cards.fsub_card(fsub.channel_link()),
-                            cards.fsub_buttons(fsub.channel_link()))
+            links = await fsub.links()
+            await send_card(client, msg.chat.id, cards.fsub_card(links), cards.fsub_buttons(links))
         return False
     return True
 

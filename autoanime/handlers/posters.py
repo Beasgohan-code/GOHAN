@@ -21,11 +21,24 @@ from autoanime.utils.formatting import escape, truncate
 log = logging.getLogger("autoanime.posters")
 
 
-def _default_opts(style_id: int) -> dict:
+def _default_opts(style_id: int, brand: str | None = None) -> dict:
     opts = dataset.default_options(style_id)
-    if config.BRAND_NAME:
-        opts["chname"] = config.BRAND_NAME
+    name = brand or config.BRAND_NAME
+    if name:
+        opts["chname"] = name
     return opts
+
+
+async def _opts_for(style_id: int, user_id: int | None) -> dict:
+    """Apply the user's own brand (/brand), falling back to BRAND_NAME."""
+    brand = ""
+    if user_id:
+        try:
+            from autoanime import db as db_module
+            brand = await db_module.db.get_user_setting(user_id, "brand", "") or ""
+        except Exception:  # noqa: BLE001
+            brand = ""
+    return _default_opts(style_id, brand or config.BRAND_NAME)
 
 
 def _art_label(anime, style_id: int, opts: dict) -> str:
@@ -129,7 +142,7 @@ async def cb_post_pick(client, cb, token: str, idx: str) -> None:
     entry.update({
         "anime": anime,
         "style": 1,
-        "opts": _default_opts(1),
+        "opts": await _opts_for(1, cb.from_user.id),
         "meta": meta,
         "ts": time.time(),
     })
@@ -151,7 +164,7 @@ async def cb_poster_style(client, cb, token: str, sid: str) -> None:
         await answer_cb(cb, "Unknown style.", alert=True)
         return
     entry["style"] = style
-    entry["opts"] = _default_opts(style)
+    entry["opts"] = await _opts_for(style, cb.from_user.id)
     await answer_cb(cb, f"🎨 {dataset.POSTERS[style].label}")
     try:
         await _render_and_send(client, cb.message.chat.id, entry, token, cb.message.id)
@@ -165,7 +178,7 @@ async def cb_poster_art(client, cb, token: str) -> None:
     if not entry or not entry.get("anime"):
         await answer_cb(cb, "Pick an anime first: /poster <name>", alert=True)
         return
-    opts = entry.setdefault("opts", _default_opts(entry["style"]))
+    opts = entry.setdefault("opts", await _opts_for(entry["style"], cb.from_user.id))
     opts["pic"] = int(opts.get("pic", 0)) + 1
     opts["char"] = int(opts.get("char", 0)) + 1
     await answer_cb(cb, "🖼 Next art")
@@ -218,7 +231,7 @@ async def styles_cmd(client, message) -> None:
         return
     token = new_token()
     POSTER_CACHE[token] = {
-        "anime": anime, "style": 1, "opts": _default_opts(1),
+        "anime": anime, "style": 1, "opts": await _opts_for(1, message.from_user.id),
         "meta": {"title": anime.title, "synopsis": dataset.clean_text((anime.raw or {}).get("description"), 240)},
         "ts": time.time(),
     }

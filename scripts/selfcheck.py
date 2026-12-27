@@ -83,8 +83,12 @@ async def main() -> int:
         import config
         from autoanime import db as db_module
         from autoanime.ui import cards, keys, send, templates
-        from autoanime.services import anilist, anime_search, downloader, encoder, jobs, manga, tracker, tube as tube_service
-        from autoanime.handlers import callbacks, register, _command_map
+        from autoanime.services import (
+            anilist, anime_search, channels as channel_service, downloader, encoder, jobs, manga,
+            tracker, tube as tube_service, user_session,
+        )
+        from autoanime.handlers import callbacks, channels as channel_handlers, register, _command_map
+        from autoanime.utils import fsub, ranges, retry
         from richgram import RICH_AVAILABLE
         from richgram.rich_ui import _has_rich_only_tags
         check("core imports", True)
@@ -110,6 +114,26 @@ async def main() -> int:
         await db_module.db.save_file("x:1:1", "1", -100, 5, "fileid", 123)
         rec = await db_module.db.get_file("x:1:1", "1")
         check("sqlite init + queries", rec is not None and rec["size"] == 123)
+        await db_module.db.add_favorite(7, "hianime", "fav-chk", "Fav Check")
+        favs = await db_module.db.list_favorites(7)
+        await db_module.db.remove_favorite(7, "hianime", "fav-chk")
+        check("sqlite favorites", bool(favs) and favs[0]["title"] == "Fav Check")
+        await db_module.db.set_mapped_channel("Check Anime", -100777, title="Check Channel", username="checkch")
+        mapped = await db_module.db.get_mapped_channel("Check Anime Extra")
+        await db_module.db.remove_mapping(chat_id=-100777)
+        check("sqlite mapped channels", mapped is not None and int(mapped["chat_id"]) == -100777
+              and await db_module.db.get_mapped_channel("Check Anime") is None)
+        cid_chk = -100778
+        await db_module.db.add_fsub_channel(cid_chk, title="Check Fsub", mode="on")
+        await db_module.db.add_fsub_request(cid_chk, 7)
+        f_ch = await db_module.db.get_fsub_channel(cid_chk)
+        req_ok = await db_module.db.has_fsub_request(cid_chk, 7)
+        await db_module.db.remove_fsub_channel(cid_chk)
+        check("sqlite fsub channels + requests", f_ch is not None and f_ch["mode"] == "on" and req_ok)
+        await db_module.db.add_user_channel(7, -100779, title="Poster Check", username="pcheck")
+        uc_ok = await db_module.db.get_user_channel(7, -100779) is not None
+        await db_module.db.remove_user_channel(7, -100779)
+        check("sqlite poster channels", uc_ok)
     except Exception as exc:  # noqa: BLE001
         check("sqlite init + queries", False, str(exc))
 
@@ -136,6 +160,14 @@ async def main() -> int:
             "tube_search": cards.tube_search_header("sakura", 8),
             "tube_header": cards.tube_header("Sakura", "HentaiOcean", "m3u8"),
             "tube_quality": cards.tube_quality_header("Sakura", "HentaiOcean"),
+            "favorites": cards.favorites_card([{"title": "Show", "provider": "hianime"}]),
+            "fsub_admin": cards.fsub_admin_card([{"chat_id": -1, "title": "Ch", "mode": "on"}], [("Active", "1")]),
+            "user_channels": cards.user_channels_card([{"chat_id": -1, "title": "Ch"}], "Brand"),
+            "mapped": cards.mapped_card([{"anime_key": "solo", "chat_id": -1, "title": "Ch", "username": "u"}]),
+            "range_prompt": cards.range_prompt_card("Show", 12, max_count=100),
+            "brand": cards.brand_card("Brand"),
+            "channel_pick": cards.channel_pick_card([{"chat_id": -1, "title": "Ch"}], True),
+            "fsub_multi": cards.fsub_card([("One", "https://t.me/one"), ("Two", "https://t.me/two")]),
         }
         bad = []
         for name, h in htmls.items():
@@ -176,6 +208,25 @@ async def main() -> int:
         check("quality buttons = 5 + all + nav", len(k.inline_keyboard) == 5, f"{len(k.inline_keyboard)} rows")
         check("tube quality buttons = 5 + all + nav", len(tqb.inline_keyboard) == 5, f"{len(tqb.inline_keyboard)} rows")
         check("small caps helper", keys.sc("Download Now") == "ᴅᴏᴡɴʟᴏᴀᴅ ɴᴏᴡ")
+        # pass 4: ±100 pagination, ranges, favorites, auto button style
+        big_a = templates.search_result_buttons("abcd1234", [{"title": f"T{i}"} for i in range(250)], 15)
+        big_t = templates.tube_result_buttons("abcd1234", [{"title": f"T{i}", "source_name": "S"} for i in range(250)], 15)
+        big_e = templates.episode_list_buttons("abcd1234", 0, [{"number": str(i), "url": "u"} for i in range(1, 251)], 15, fav=False)
+        jump_ok = all("⏪ -100" in [b.text for row in mk.inline_keyboard for b in row]
+                      and "+100 ⏩" in [b.text for row in mk.inline_keyboard for b in row]
+                      for mk in (big_a, big_t, big_e))
+        check("pagination ±100 jumps (anime/manga-style/tube/episodes)", jump_ok)
+        ep_labels = [b.text for row in big_e.inline_keyboard for b in row]
+        check("episode list has range + favorites + jumps",
+              "🔢 Range" in ep_labels and "🤍 Add fav" in ep_labels and "⏪ -100" in ep_labels)
+        rq = templates.range_quality_buttons("abcd1234", 0, "1", "100", [0, 2])
+        rq_datas = [b.callback_data for row in rq.inline_keyboard for b in row if b.callback_data]
+        check("range quality picker", any(d.startswith("arq:") for d in rq_datas)
+              and any(d.startswith("arr:") for d in rq_datas)
+              and all(len(d.encode()) <= 64 for d in rq_datas))
+        check("button auto style", keys.auto_style("Cancel") == keys.DANGER
+              and keys.auto_style("📥 Download") == keys.SUCCESS
+              and keys.auto_style("Info") == keys.PRIMARY)
     except Exception as exc:  # noqa: BLE001
         import traceback
         traceback.print_exc()
@@ -245,6 +296,77 @@ async def main() -> int:
         traceback.print_exc()
         check("tube sources loaded", False, str(exc))
 
+    print("== pass 4 features ==")
+    try:
+        pos, err = ranges.parse_range("1-12", 24)
+        check("range parser 1-12", pos == list(range(1, 13)) and err is None)
+        check("range parser all / 5-", ranges.parse_range("all", 4)[0] == [1, 2, 3, 4]
+              and ranges.parse_range("5-", 8)[0] == [5, 6, 7, 8])
+        bad_pos, bad_err = ranges.parse_range("all", 250, max_count=100)
+        check("range parser limit", bad_pos == [] and "100" in (bad_err or ""))
+        check("channel ref parser", channel_service.parse_channel_ref("@name") == "name"
+              and channel_service.parse_channel_ref("https://t.me/name") == "name"
+              and channel_service.parse_channel_ref("-1001234567890") == -1001234567890
+              and channel_service.parse_channel_ref("two words") is None)
+        rows, errs = channel_service.parse_post_buttons("Watch - https://a.com | Join - t.me/x")
+        check("post button parser", not errs and rows == [[("Watch", "https://a.com"), ("Join", "https://t.me/x")]])
+        check("post button parser rejects junk", bool(channel_service.parse_post_buttons("nonsense")[1]))
+
+        from autoanime.testing import MockClient, MockUserSession
+        mock = MockClient(username="mock_bot")
+        mock.add_channel(-100701, "Self Fsub", username="selffsub")
+        mock.add_channel(-100702, "Self Fsub 2", username="selffsub2")
+        await db_module.db.add_fsub_channel(-100701, title="Self Fsub", username="selffsub", mode="off")
+        await db_module.db.add_fsub_channel(-100702, title="Self Fsub 2", username="selffsub2", mode="on")
+        sub_ok = not await fsub.is_subscribed(mock, 5001)
+        mock.add_member(-100701, 5001, "member")
+        request_mode_ok = not await fsub.is_subscribed(mock, 5001)
+        await db_module.db.add_fsub_request(-100702, 5001)
+        request_mode_ok = request_mode_ok and await fsub.is_subscribed(mock, 5001)
+        links = await fsub.links()
+        await db_module.db.remove_fsub_channel(-100701)
+        await db_module.db.remove_fsub_channel(-100702)
+        check("force-sub multi-channel check", sub_ok and request_mode_ok, f"links={len(links)}")
+
+        config.SESSION = ""
+        user_session.reset_client()
+        raised = ""
+        try:
+            await user_session.get_client()
+        except user_session.UserSessionError as exc:
+            raised = str(exc)
+        check("user session missing -> clear message", "SESSION" in raised, raised[:60])
+
+        config.SESSION = "selfcheck-fake"
+        config.API_ID = 1
+        config.API_HASH = "selfcheck"
+        fake = MockUserSession(first_channel_id=-100703)
+        user_session.set_client(fake)
+        try:
+            info = await user_session.ensure_anime_channel(mock, "Selfcheck Session Anime")
+            mapped = await db_module.db.get_mapped_channel("Selfcheck Session Anime")
+            up = await user_session.upload_as_user(-100703, "/tmp/selfcheck.mp4", "cap")
+            check("user session fake: channel + promote + upload",
+                  info["chat_id"] == -100703 and mapped is not None and fake.promoted and up.id > 0)
+            await db_module.db.remove_mapping(anime_key="selfcheck session anime")
+        finally:
+            user_session.reset_client()
+            config.SESSION = ""
+            config.API_ID = 0
+            config.API_HASH = ""
+
+        async def flaky():
+            flaky.n += 1
+            if flaky.n < 2:
+                raise RuntimeError("first try fails")
+            return "ok"
+        flaky.n = 0
+        check("retry helper", await retry.async_retry(flaky, attempts=2, delay=0) == "ok" and flaky.n == 2)
+    except Exception as exc:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        check("pass 4 features", False, str(exc))
+
     print("== encoder ==")
     try:
         profs = encoder.active_qualities()
@@ -295,8 +417,14 @@ async def main() -> int:
     print("== handlers ==")
     try:
         cmds = _command_map()
-        check("command table", len(cmds) >= 25, f"{len(cmds)} commands")
+        check("command table", len(cmds) >= 40, f"{len(cmds)} commands")
         check("tube command registered", "tube" in cmds)
+        need = ["setmap", "maplist", "unmap", "makechannel", "favorites", "fsub", "fsubadd",
+                "fsubdel", "fsubapprove", "addchnl", "mychnls", "removechnl", "brand", "cancel"]
+        missing_cmds = [c for c in need if c not in cmds]
+        check("pass 4 commands registered", not missing_cmds, ", ".join(missing_cmds) or "all present")
+        check("force-sub handler + poster channel router", callable(channel_handlers.fsub_callback)
+              and callable(channel_handlers.cb_post) and callable(channel_handlers.on_join_request))
         from autoanime.services.jobs import Job as _Job
         tj = _Job(kind="tube", user_id=1, chat_id=1, title="X", episode="1", url="https://hentaiocean.com/watch/x")
         check("tube job dataclass", tj.kind == "tube" and tj.id and len(tj.id) == 8)

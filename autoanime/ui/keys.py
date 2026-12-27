@@ -28,6 +28,21 @@ def sc(text: str) -> str:
     return "".join(p if i % 2 else p.lower().translate(_SMALL) for i, p in enumerate(parts))
 
 
+_DANGER_WORDS = ("close", "cancel", "delete", "ban", "❌", "✖", "back", "◀", "home", "🏠", "🗑", "remove", "del")
+_SUCCESS_WORDS = ("done", "download", "✅", "📥", "success", "add", "➕", "start", "search", "🔍", "join", "🔞",
+                  "save", "📦", "next", "▶", "update", "check")
+
+
+def auto_style(text: str) -> ButtonStyle:
+    """Pick a button colour from its label (cancel/back -> danger, download/add -> success)."""
+    low = str(text or "").lower()
+    if any(w in low for w in _DANGER_WORDS):
+        return DANGER
+    if any(w in low for w in _SUCCESS_WORDS):
+        return SUCCESS
+    return PRIMARY
+
+
 def btn(text: str, data: str | None = None, *, url: str | None = None,
         style: str | ButtonStyle | None = None, copy: str | None = None,
         raw: bool = False) -> InlineKeyboardButton:
@@ -38,6 +53,8 @@ def btn(text: str, data: str | None = None, *, url: str | None = None,
     """
     label = str(text) if raw else sc(text)
     st = _STYLES.get(style, style) if isinstance(style, str) else style
+    if st is None and not url:
+        st = auto_style(text)          # AniwatchTvdl style: colour buttons by their label
     kw: dict = {}
     if st is not None:
         kw["style"] = st

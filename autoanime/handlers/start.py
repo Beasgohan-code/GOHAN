@@ -48,6 +48,15 @@ HELP_COMMANDS = [
     ("ping", "Check bot latency"),
     ("restart", "Restart the bot (owner)"),
     ("about", "About and credits"),
+    ("favorites", "Your saved anime (❤ on any episode list)"),
+    ("cancel", "Cancel the current prompt or broadcast"),
+    ("setmap <channel> <anime>", "Send an anime's episodes to its own channel (admin)"),
+    ("maplist / unmap", "List or remove mapped channels (admin)"),
+    ("makechannel <anime>", "Create an anime channel with the user session (admin)"),
+    ("fsub", "Force-sub channel admin panel (admin)"),
+    ("fsubadd / fsubdel <channel>", "Add or remove a force-sub channel (admin)"),
+    ("addchnl / mychnls / removechnl", "Manage your poster channels"),
+    ("brand <text>", "Set the brand text drawn on your posters"),
 ]
 
 

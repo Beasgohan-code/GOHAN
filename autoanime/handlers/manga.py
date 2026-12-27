@@ -9,17 +9,18 @@ import richgram
 import config
 from autoanime import db as db_module
 from autoanime.handlers.common import gate, gate_callback, upsert_user
-from autoanime.handlers.state import MANGA_CACHE, new_token, prune
+from autoanime.handlers.state import MANGA_CACHE, PENDING, new_token, prune
 from autoanime.services import anime_search, manga as manga_service, tube as tube_service
 from autoanime.services.jobs import Job, manager
 from autoanime.ui import cards
 from autoanime.ui.keys import btn, kb, PRIMARY, SUCCESS, DANGER, DEFAULT
 from autoanime.ui.send import LivePanel, answer_cb, edit_card, send_card
-from autoanime.ui.templates import DIVIDER
+from autoanime.ui.templates import DIVIDER, pager_rows
 from autoanime.utils.formatting import escape, truncate
+from autoanime.utils.ranges import parse_range
 
 db = db_module.db
-PER_PAGE = 6
+PER_PAGE = 10
 CHAPTERS_PER_PAGE = 10
 
 
@@ -31,13 +32,7 @@ def _results_buttons(token: str, results: list, page: int = 1):
     for i, r in enumerate(results[start:start + PER_PAGE], start):
         label = f"{r['title']} • {r['source_name']}"[:52]
         rows.append([btn(label, f"mres:{token}:{i}", style=PRIMARY, raw=True)])
-    nav = []
-    if page > 1:
-        nav.append(btn("◀ Prev", f"msearch:{token}:{page - 1}", style=PRIMARY))
-    nav.append(btn(f"• {page}/{total_pages} •", "noop", style=DEFAULT))
-    if page < total_pages:
-        nav.append(btn("Next ▶", f"msearch:{token}:{page + 1}", style=PRIMARY))
-    rows.append(nav)
+    rows.extend(pager_rows(lambda p: f"msearch:{token}:{p}", page, total_pages))
     rows.append([btn("🏠 Home", "home", style=DANGER)])
     return kb(*rows)
 
@@ -58,14 +53,9 @@ def _chapter_buttons(token: str, idx: int, series: dict, page: int = 1):
             current = []
     if current:
         rows.append(current)
-    nav = []
-    if page > 1:
-        nav.append(btn("◀ Prev", f"mch:{token}:{idx}:{page - 1}", style=PRIMARY))
-    nav.append(btn(f"• {page}/{total_pages} •", "noop", style=DEFAULT))
-    if page < total_pages:
-        nav.append(btn("Next ▶", f"mch:{token}:{idx}:{page + 1}", style=PRIMARY))
-    rows.append(nav)
+    rows.extend(pager_rows(lambda p: f"mch:{token}:{idx}:{p}", page, total_pages))
     rows.append([
+        btn("🔢 Range", f"mrng:{token}:{idx}", style=SUCCESS, raw=True),
         btn("◀ Results", f"msearch:{token}:1", style=DANGER),
         btn("🏠 Home", "home", style=PRIMARY),
     ])
@@ -184,12 +174,9 @@ async def cb_chapters_page(client, cb, token: str, idx: str, page: str) -> None:
     await answer_cb(cb)
 
 
-async def _enqueue_chapter(client, cb, source_id: str, series: dict, chapter: dict) -> None:
-    user_id = cb.from_user.id
-    chat_id = cb.message.chat.id
-    deliver = chat_id if chat_id == user_id else user_id
-    fmt = await db.get_user_setting(user_id, "manga_fmt", "pdf") or "pdf"
-    job = Job(
+def _chapter_job(source_id: str, series: dict, chapter: dict, fmt: str,
+                 user_id: int, deliver: int) -> Job:
+    return Job(
         kind="manga", user_id=user_id, chat_id=deliver,
         title=series.get("title") or "Manga",
         episode=str(chapter.get("num") or ""),
@@ -197,6 +184,14 @@ async def _enqueue_chapter(client, cb, source_id: str, series: dict, chapter: di
         extra={"source": source_id, "chapter": chapter, "series": series, "fmt": fmt},
         announce=False,
     )
+
+
+async def _enqueue_chapter(client, cb, source_id: str, series: dict, chapter: dict) -> None:
+    user_id = cb.from_user.id
+    chat_id = cb.message.chat.id
+    deliver = chat_id if chat_id == user_id else user_id
+    fmt = await db.get_user_setting(user_id, "manga_fmt", "pdf") or "pdf"
+    job = _chapter_job(source_id, series, chapter, fmt, user_id, deliver)
     await manager.enqueue(job)
     await answer_cb(cb, f"✅ Queued — {fmt.upper()} will be sent in private chat.")
     if deliver != chat_id:
@@ -219,6 +214,60 @@ async def cb_download_chapter(client, cb, token: str, idx: str, ci: str) -> None
         await answer_cb(cb, "Chapter not found.", alert=True)
         return
     await _enqueue_chapter(client, cb, sel["result"]["source"], sel["series"], chapters[j])
+
+
+async def cb_chapter_range(client, cb, token: str, idx: str) -> None:
+    entry = MANGA_CACHE.get(token)
+    sel = (entry or {}).get("selected")
+    if not sel or not sel["series"].get("chapters"):
+        await answer_cb(cb, "Expired. Search again.", alert=True)
+        return
+    chapters = sel["series"]["chapters"]
+    uid = cb.from_user.id
+    PENDING[uid] = {"mode": "manga_range", "token": token, "idx": sel["idx"]}
+    await edit_card(
+        client, cb.message.chat.id, cb.message.id,
+        cards.range_prompt_card(sel["series"].get("title") or "Manga", len(chapters),
+                                max_count=config.MAX_RANGE_EPISODES, manga=True),
+        kb([btn("◀ Chapters", f"mch:{token}:{idx}:1", style=DANGER)]),
+    )
+    await answer_cb(cb)
+
+
+async def finish_manga_range(client, message, text: str, pending: dict) -> None:
+    uid = message.from_user.id
+    token = pending.get("token") or ""
+    entry = MANGA_CACHE.get(token)
+    sel = (entry or {}).get("selected")
+    if not sel or not sel["series"].get("chapters"):
+        await send_card(client, message.chat.id, cards.simple_card(
+            "⌛ Range expired", "Search the manhua again and tap 🔢 Range."), reply_to=message.id)
+        return
+    chapters = sel["series"]["chapters"]
+    positions, error = parse_range(text, len(chapters), config.MAX_RANGE_EPISODES)
+    if error:
+        PENDING[uid] = pending
+        await send_card(client, message.chat.id, cards.simple_card("❌ Range", error), reply_to=message.id)
+        return
+    chat_id = message.chat.id
+    deliver = chat_id if chat_id == uid else uid
+    fmt = await db.get_user_setting(uid, "manga_fmt", "pdf") or "pdf"
+    source_id = sel["result"]["source"]
+    series = sel["series"]
+    queued = 0
+    for pos in positions:
+        chapter = chapters[pos - 1]
+        await manager.enqueue(_chapter_job(source_id, series, chapter, fmt, uid, deliver))
+        queued += 1
+    html = cards.simple_card(
+        "✅ Range queued",
+        f"<b>{escape(series.get('title') or 'Manga')}</b> — {queued} chapter(s)<br/>"
+        f"Format: <code>{escape(fmt.upper())}</code><br/>"
+        "Chapters go to your private chat one after another; progress shows there.",
+    )
+    await send_card(client, chat_id, html, kb([btn("🏠 Home", "home", style=DANGER)]), reply_to=message.id)
+    if deliver != chat_id:
+        await send_card(client, deliver, html)
 
 
 # ---------------------------------------------------------------------------
@@ -264,7 +313,7 @@ async def dl_cmd(client, message) -> None:
     source_id = parts[1].strip().lower()
     ident = parts[2].strip()
     selector = parts[3].strip() if len(parts) > 3 else None
-    known = {s["id"] for s in manga_service.list_manga_sources(include_adult=True)}
+    known = {s["id"] for s in manga_service.list_manga_sources(include_adult=config.MANGA_ADULT_SOURCES)}
     if source_id not in known:
         await send_card(client, message.chat.id, cards.simple_card(
             "❌ Unknown source", f"<code>{escape(source_id)}</code> is not a loaded source. Use /sources."),
@@ -320,7 +369,8 @@ async def sources_cmd(client, message) -> None:
     if not await gate(client, message):
         return
     animes = [name for _, name in anime_search.available_anime_sources()]
-    mangas = [f"{s['id']} — {s['name']}" + (" 🔞" if s["adult"] else "") for s in manga_service.list_manga_sources(include_adult=True)]
+    mangas = [f"{s['id']} — {s['name']}" + (" 🔞" if s["adult"] else "")
+              for s in manga_service.list_manga_sources(include_adult=config.MANGA_ADULT_SOURCES)]
     tubes = [f"{s['id']} — {s['name']}" for s in tube_service.list_tube_sources()]
     await send_card(client, message.chat.id,
                     cards.sources_card(len(mangas), animes, mangas, tubes),
@@ -330,7 +380,8 @@ async def sources_cmd(client, message) -> None:
 async def sources_callback(client, cb) -> None:
     await gate_callback(client, cb)
     animes = [name for _, name in anime_search.available_anime_sources()]
-    mangas = [f"{s['id']} — {s['name']}" for s in manga_service.list_manga_sources()]
+    mangas = [f"{s['id']} — {s['name']}" + (" 🔞" if s["adult"] else "")
+              for s in manga_service.list_manga_sources(include_adult=config.MANGA_ADULT_SOURCES)]
     tubes = [f"{s['id']} — {s['name']}" for s in tube_service.list_tube_sources()]
     await edit_card(client, cb.message.chat.id, cb.message.id,
                     cards.sources_card(len(mangas), animes, mangas, tubes),

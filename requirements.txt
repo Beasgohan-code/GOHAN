@@ -19,6 +19,9 @@ curl_cffi>=0.7.0
 pycryptodome>=3.20.0
 natsort>=8.4.0
 
+# Optional user session (separate anime channels, user-session uploads, 4 GB)
+telethon>=1.36.0
+
 # Poster engine / thumbnails
 Pillow>=10.0.0
 

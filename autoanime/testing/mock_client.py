@@ -20,11 +20,13 @@ class MockUser:
 
 
 class MockChat:
-    def __init__(self, chat_id: int, chat_type: str = "private", title: str | None = None):
+    def __init__(self, chat_id: int, chat_type: str = "private", title: str | None = None,
+                 username: str | None = None, invite_link: str | None = None):
         self.id = chat_id
         self.type = chat_type
         self.title = title
-        self.username = None
+        self.username = username
+        self.invite_link = invite_link
 
 
 class MockMessage:
@@ -75,6 +77,59 @@ class MockClient:
         self.deleted: list[tuple] = []
         self.pinned: list[tuple] = []
         self.edits: list[dict] = []
+        self.chats: dict[int, MockChat] = {}
+        self.members: dict[tuple[int, int], str] = {}
+        self.approved_requests: list[tuple[int, int]] = []
+        self.invite_links: list[tuple[int, str]] = []
+
+    # -- channels / members (mapped channels, force-sub, poster channels) ---
+    def add_channel(self, chat_id: int, title: str, username: str | None = None,
+                    invite_link: str | None = None, bot_status: str = "administrator") -> MockChat:
+        chat = MockChat(int(chat_id), "channel", title=title, username=username,
+                        invite_link=invite_link)
+        self.chats[int(chat_id)] = chat
+        if username:
+            self.chats[username.lower().lstrip("@")] = chat  # type: ignore[index]
+        self.members[(int(chat_id), int(self._me.id))] = bot_status
+        return chat
+
+    def add_member(self, chat_id: int, user_id: int, status: str = "member") -> None:
+        self.members[(int(chat_id), int(user_id))] = status
+
+    def set_bot_status(self, chat_id: int, status: str) -> None:
+        self.members[(int(chat_id), int(self._me.id))] = status
+
+    async def get_chat(self, chat_id):
+        key = chat_id.lower().lstrip("@") if isinstance(chat_id, str) and not chat_id.lstrip("-").isdigit() else chat_id
+        if isinstance(key, str) and key.lstrip("-").isdigit():
+            key = int(key)
+        chat = self.chats.get(key)  # type: ignore[arg-type]
+        if chat is None:
+            raise RuntimeError(f"Peer id invalid: {chat_id}")
+        self.calls.append(("get_chat", chat_id))
+        return chat
+
+    async def get_chat_member(self, chat_id, user_id):
+        if user_id == "me":
+            user_id = self._me.id
+        self.calls.append(("get_chat_member", chat_id, user_id))
+        status = self.members.get((int(chat_id), int(user_id)))
+        if status is None:
+            raise RuntimeError("UserNotParticipant: user is not a participant of the chat")
+        return type("MockMember", (), {"status": status})()
+
+    async def create_chat_invite_link(self, chat_id, **kw):
+        link = f"https://t.me/+mock{int(chat_id)}"
+        self.invite_links.append((int(chat_id), link))
+        chat = self.chats.get(int(chat_id))
+        if chat is not None and not chat.invite_link:
+            chat.invite_link = link
+        return type("MockInvite", (), {"invite_link": link})()
+
+    async def approve_chat_join_request(self, chat_id, user_id):
+        self.approved_requests.append((int(chat_id), int(user_id)))
+        self.members[(int(chat_id), int(user_id))] = "member"
+        return True
 
     # -- helpers ------------------------------------------------------------
     def _new_message(self, chat_id: int, **kw) -> MockMessage:
@@ -178,3 +233,36 @@ class MockClient:
         self.calls.append(("pin_chat_message", chat_id, message_id))
         self.pinned.append((int(chat_id), int(message_id)))
         return True
+
+
+class MockUserSession:
+    """Fake Telethon adapter for user_session tests and the mock e2e run."""
+
+    def __init__(self, first_channel_id: int = -100777000111):
+        self.next_id = first_channel_id
+        self.created: list[dict] = []
+        self.promoted: list[tuple[int, str]] = []
+        self.uploads: list[dict] = []
+        self._msg_id = 5000
+
+    async def create_channel(self, title: str, about: str = "") -> dict:
+        cid = self.next_id
+        self.next_id -= 1
+        info = {"id": cid, "title": title, "username": None}
+        self.created.append(info)
+        return info
+
+    async def promote_bot(self, chat_id: int, bot_username: str) -> None:
+        self.promoted.append((int(chat_id), bot_username))
+
+    async def export_invite(self, chat_id: int) -> str:
+        return f"https://t.me/+anime{abs(int(chat_id))}"
+
+    async def upload_video(self, chat_id: int, path: str, caption: str = "", thumb: str | None = None):
+        self._msg_id += 1
+        self.uploads.append({"chat_id": int(chat_id), "path": str(path),
+                             "caption": caption, "thumb": thumb, "id": self._msg_id})
+        return type("MockSessionMessage", (), {"id": self._msg_id})()
+
+    async def close(self) -> None:
+        return None

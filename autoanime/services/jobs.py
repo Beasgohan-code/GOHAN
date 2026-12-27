@@ -16,7 +16,8 @@ from pathlib import Path
 
 import config
 from autoanime import db as db_module
-from autoanime.services import anilist, manga as manga_service
+from autoanime.services import anilist, manga as manga_service, user_session
+from autoanime.services.channels import channel_link
 from autoanime.services.downloader import copy_stored_file, file_id_of, upload_media
 from autoanime.services.encoder import (
     active_qualities, encode_video, get_profile, make_thumbnail,
@@ -36,6 +37,15 @@ log = logging.getLogger("autoanime.jobs")
 db = db_module.db
 
 VIDEO_EXTS = (".mkv", ".mp4", ".m4v", ".ts", ".webm", ".avi")
+
+
+def cards_simple_warning(detail: str) -> str:
+    return (
+        "<h3>⚠️ User session needed</h3>"
+        f"<p>{detail}</p>"
+        "<p>Falling back to the main channel for this job. "
+        "Add <code>SESSION</code> to enable mapped/separate channel uploads.</p>"
+    )
 
 
 @dataclass
@@ -184,14 +194,17 @@ class JobManager:
     @staticmethod
     def _progress_html(job: Job, stage: str, percent: float, rows: list[tuple[str, str]],
                        note: str | None = None) -> str:
+        is_video = job.kind == "tube"
         base_rows = [
-            ("🎬 Title", escape(job.title)),
-            ("🎞️ Episode", f"S{escape(job.season)} • E{escape(job.episode)}"),
+            ("🔞 Title" if is_video else "🎬 Title", escape(job.title)),
+            ("🎞️ Video" if is_video else "🎞️ Episode",
+             escape(job.title) if is_video else f"S{escape(job.season)} • E{escape(job.episode)}"),
         ]
         return progress_card(
-            title=job.title, episode=job.episode, stage=stage,
+            title=job.title, episode="Video" if is_video else job.episode, stage=stage,
             percent=max(0.0, min(100.0, percent)),
             rows=base_rows + rows, extra_note=note,
+            episode_label="Video" if is_video else "Episode",
         )
 
     # --------------------------------------------------------------- acquire
@@ -337,6 +350,61 @@ class JobManager:
         q.put({"percent": 100.0})
         return {"ok": True}
 
+    # ------------------------------------------------------- channel target
+    async def _notify_session_needed(self, job: Job, detail: str | None = None) -> None:
+        """Tell the admin that a user session is required (once per job)."""
+        target = config.LOG_CHANNEL or job.user_id
+        text = cards_simple_warning(detail or user_session.missing_message())
+        try:
+            await send_card(self.client, target, text)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("session notice failed: %s", exc)
+
+    async def _resolve_target_channel(self, job: Job) -> dict | None:
+        """Mapped channel for this title, or a per-anime channel via user session.
+
+        Returns {"chat_id", "title", "link", "mapped", "session_upload"} or None
+        when the job goes to the normal main/backup channel.
+        """
+        mapped = None
+        try:
+            mapped = await db.get_mapped_channel(job.title)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("mapping lookup failed: %s", exc)
+        if mapped:
+            link = channel_link(mapped)
+            return {
+                "chat_id": int(mapped["chat_id"]),
+                "title": mapped.get("title") or job.title,
+                "link": link,
+                "mapped": True,
+                "session_upload": bool(config.SEPARATE_CHANNEL_UPLOAD and user_session.configured()),
+            }
+        if not config.SEPARATE_CHANNEL_UPLOAD:
+            return None
+        if not user_session.configured():
+            log.warning("SEPARATE_CHANNEL_UPLOAD is ON but SESSION is missing — using the main channel")
+            await self._notify_session_needed(job)
+            return None
+        try:
+            info = await user_session.ensure_anime_channel(self.client, job.title)
+        except user_session.UserSessionError as exc:
+            log.warning("user session error: %s", exc)
+            await self._notify_session_needed(job, str(exc))
+            return None
+        except Exception as exc:  # noqa: BLE001
+            log.warning("separate anime channel failed: %s", exc)
+            return None
+        if not info or not info.get("chat_id"):
+            return None
+        return {
+            "chat_id": int(info["chat_id"]),
+            "title": info.get("title") or job.title,
+            "link": channel_link(info),
+            "mapped": True,
+            "session_upload": True,
+        }
+
     # ------------------------------------------------------------- publish
     async def _encode_and_publish(self, job: Job, source_file: str, workdir: Path,
                                   panel: LivePanel) -> None:
@@ -409,7 +477,12 @@ class JobManager:
         )
 
         # ---- 3. upload files to the store channel ---------------------------
-        store_chat = config.BACKUP_CHANNEL or config.MAIN_CHANNEL or job.chat_id
+        target = await self._resolve_target_channel(job)
+        use_session = bool(target and target.get("session_upload") and user_session.configured())
+        if target:
+            store_chat = int(target["chat_id"])
+        else:
+            store_chat = config.BACKUP_CHANNEL or config.MAIN_CHANNEL or job.chat_id
         ep_key = make_ep_key(job.title, job.season, job.episode)
         file_rows, available_indices = [], []
         uploaded_count = 0
@@ -428,31 +501,57 @@ class JobManager:
             def up_cb(pct, _s=up_state):
                 _s["percent"] = pct
 
-            upload_coro = upload_media(
-                client, store_chat, e["path"], caption_short,
-                thumbnail=thumb, progress_cb=up_cb,
-                disable_notification=(store_chat != job.chat_id),
-            )
+            async def _session_upload(_path=e["path"], _cap=caption_short):
+                return await user_session.upload_as_user(store_chat, _path, _cap, thumb=thumb)
+
+            if use_session:
+                upload_coro = _session_upload()
+            else:
+                upload_coro = upload_media(
+                    client, store_chat, e["path"], caption_short,
+                    thumbnail=thumb, progress_cb=up_cb,
+                    disable_notification=(store_chat != job.chat_id),
+                )
             task = asyncio.create_task(upload_coro)
             while not task.done():
                 pct = 80 + up_state["percent"] / max(1, len(encoded)) * 0.15 + uploaded_count / max(1, len(encoded)) * 15
+                mode_line = "👤 User session" if use_session else "🤖 Bot upload"
                 await panel.update(self._progress_html(
                     job, f"Uploading {prof.label}", min(99.0, pct),
                     [("📤 Upload", f"{progress_bar(up_state['percent'])} {up_state['percent']:.0f}%"),
                      ("📦 Uploaded", f"{uploaded_count}/{len(good)} files"),
-                     ("💾 Size", human_size(e["size"]))],
+                     ("💾 Size", human_size(e["size"])),
+                     ("🚚 Mode", mode_line)],
                 ))
                 await asyncio.sleep(1.5)
             try:
-                msg = (await task)["messages"][-1]
+                if use_session:
+                    msg = await task
+                else:
+                    msg = (await task)["messages"][-1]
             except Exception as exc:  # noqa: BLE001
-                log.warning("upload failed for %s: %s", prof.key, exc)
-                file_rows.append({"label": prof.label, "ok": False, "error": str(exc)[:80]})
-                continue
+                if use_session:
+                    log.warning("user-session upload failed for %s, falling back to bot: %s", prof.key, exc)
+                    try:
+                        res = await upload_media(
+                            client, store_chat, e["path"], caption_short,
+                            thumbnail=thumb, disable_notification=(store_chat != job.chat_id),
+                        )
+                        msg = res["messages"][-1]
+                        use_session = False
+                    except Exception as exc2:  # noqa: BLE001
+                        log.warning("upload failed for %s: %s", prof.key, exc2)
+                        file_rows.append({"label": prof.label, "ok": False, "error": str(exc2)[:80]})
+                        continue
+                else:
+                    log.warning("upload failed for %s: %s", prof.key, exc)
+                    file_rows.append({"label": prof.label, "ok": False, "error": str(exc)[:80]})
+                    continue
+            msg_id = int(getattr(msg, "id", 0) or 0)
             uploaded_count += 1
             idx = quality_index(prof.key)
             try:
-                await db.save_file(ep_key, str(idx), store_chat, msg.id, file_id_of(msg), e["size"])
+                await db.save_file(ep_key, str(idx), store_chat, msg_id, file_id_of(msg), e["size"])
             except Exception as exc:  # noqa: BLE001
                 log.warning("db.save_file failed: %s", exc)
             available_indices.append(idx)
@@ -505,9 +604,11 @@ class JobManager:
             f.get("size", 0) for f in file_rows if f.get("label") == "Original"
         )
 
+        is_video = job.kind == "tube"
         pm_html = done_card(
             title=job.title, season=job.season, episode=job.episode,
             files=file_rows, synopsis=job.synopsis, ep_key=ep_key,
+            episode_label="Video" if is_video else "Episode",
         )
         await panel.finish(pm_html, reply_markup=buttons)
 
@@ -519,14 +620,39 @@ class JobManager:
             genres=job.genres, score=job.score, year=job.year,
             style=config.EPISODE_CAPTION_STYLE,
         )
-        if job.announce and config.MAIN_CHANNEL and int(config.MAIN_CHANNEL) != int(job.chat_id):
+        if target and target.get("mapped"):
+            # Mapped / separate channel: episode card with quality deep-link buttons.
+            try:
+                if thumb and Path(thumb).exists():
+                    await client.send_photo(store_chat, thumb, caption=caption,
+                                            reply_markup=channel_buttons)
+                else:
+                    await client.send_message(store_chat, caption, reply_markup=channel_buttons)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("mapped channel post failed: %s", exc)
+
+        main_markup = channel_buttons
+        if target and target.get("mapped") and config.MAPPING_BATCH_MODE:
+            # Batch mode: main channel card points at the mapped channel (AniwatchTvdl style).
+            dl_btn = btn("📥 Download", url=target["link"], style=SUCCESS, raw=True) if target.get("link") else None
+            rows = []
+            if dl_btn is not None:
+                rows.append([dl_btn])
+            rows.append([
+                btn("📢 Channel", url=channel_url, style=PRIMARY),
+                btn("💬 Support", url=support_url, style=PRIMARY),
+            ])
+            main_markup = kb(*rows)
+        mapped_to_main = bool(target and target.get("mapped") and int(config.MAIN_CHANNEL) == int(store_chat or 0))
+        if job.announce and config.MAIN_CHANNEL and int(config.MAIN_CHANNEL) != int(job.chat_id) \
+                and not mapped_to_main:
             try:
                 if thumb and Path(thumb).exists():
                     await client.send_photo(config.MAIN_CHANNEL, thumb, caption=caption,
-                                            reply_markup=channel_buttons)
+                                            reply_markup=main_markup)
                 else:
                     await client.send_message(config.MAIN_CHANNEL, caption,
-                                              reply_markup=channel_buttons)
+                                              reply_markup=main_markup)
             except Exception as exc:  # noqa: BLE001
                 log.warning("main channel post failed: %s", exc)
 
@@ -578,12 +704,29 @@ class JobManager:
             )
             await panel.start()
 
-            if job.kind == "torrent":
-                source_file = await self._acquire_torrent(job, workdir, panel)
-            elif job.kind == "tube":
-                source_file = await self._acquire_tube(job, workdir, panel)
-            else:
-                source_file, _ = await self._acquire_stream(job, workdir, panel)
+            source_file = None
+            last_exc: Exception | None = None
+            for attempt in (1, 2):
+                try:
+                    if job.kind == "torrent":
+                        source_file = await self._acquire_torrent(job, workdir, panel)
+                    elif job.kind == "tube":
+                        source_file = await self._acquire_tube(job, workdir, panel)
+                    else:
+                        source_file, _ = await self._acquire_stream(job, workdir, panel)
+                    last_exc = None
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    last_exc = exc
+                    if attempt == 2:
+                        break
+                    log.warning("download attempt %s failed for %s: %s — retrying once", attempt, job.title, exc)
+                    await panel.update(self._progress_html(
+                        job, "Retrying download…", 0.0,
+                        [("📥 Status", "First attempt failed — trying again")],
+                    ), force=True)
+            if last_exc is not None or source_file is None:
+                raise last_exc or RuntimeError("Download failed")
 
             await self._encode_and_publish(job, source_file, workdir, panel)
         finally:
@@ -630,10 +773,12 @@ class JobManager:
             synopsis = ""
             try:
                 meta = await anilist.search_best_match(title)
-                if meta and not meta.get("synopsis"):
-                    synopsis = ""
+                if meta and meta.get("synopsis"):
+                    synopsis = str(meta["synopsis"])
+                elif series.get("description"):
+                    synopsis = str(series.get("description"))
             except Exception:  # noqa: BLE001
-                pass
+                synopsis = str(series.get("description") or "")
 
             caption = (
                 f"<b>✦ {escape(title)} ✦</b>\n{DIVIDER}\n"
@@ -641,8 +786,8 @@ class JobManager:
                 f"➥ <b>Format</b>  : <code>{fmt.upper()}</code>\n"
                 f"➥ <b>Pages</b>   : <code>{res.get('pages')}</code>\n"
                 f"➥ <b>Size</b>    : <code>{escape(human_size(res.get('size')))}</code>\n"
-                f"{DIVIDER}\n<blockquote>“{escape(truncate(synopsis, 360))}”</blockquote>\n"
-                f"<b>✦ {escape(config.BRAND_NAME)} ✦</b>"
+                + (f"{DIVIDER}\n<blockquote>“{escape(truncate(synopsis, 360))}”</blockquote>\n" if synopsis else "")
+                + f"<b>✦ {escape(config.BRAND_NAME)} ✦</b>"
             )[:1024]
             buttons = kb(
                 [btn("📢 Channel", url=config.MAIN_CHANNEL_URL, style=PRIMARY),

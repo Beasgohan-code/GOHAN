@@ -9,6 +9,9 @@ Flow that is exercised for real:
     -> OG upload + sample/screenshot bundle (SS_UPLOAD)
     -> quality button press -> file copied to the user
     -> /start dl_<token> deep link -> file copied to the user
+    -> pass 4: favorites, ranges ("1-3"), ±100 pagination, mapped channel
+       upload + main-channel Download button, user-session fallback, force-sub
+       admin UI, poster channel post, /getlog file, admin session guard
 
 Run:  python scripts/e2e_test.py      (or TEST_MODE=1 python bot.py)
 """
@@ -332,6 +335,268 @@ async def run() -> int:
          "tube handlers: result -> quality picker -> queue job",
          f"quality_buttons={len(pick_datas)} job={getattr(queued, 'kind', None)} quals={len(getattr(queued, 'qualities', []))}")
     TUBE_CACHE.pop(tok, None)
+
+    # ---- 12. pass 4: favorites + range download handlers ----------------------
+    from autoanime import db as _db
+    from autoanime.handlers import admin as admin_handlers, anime as anime_handlers
+    from autoanime.handlers import channels as channel_handlers, manga as manga_handlers
+    from autoanime.handlers.state import ANIME_CACHE, MANGA_CACHE, PENDING, POST_FLOW, RANGE_STATE
+
+    while not manager.queue.empty():
+        manager.queue.get_nowait()
+    uid = OWNER
+    fav_tok = "e2efav01"
+    rng_tok = "e2erng01"
+    result = {"title": "E2E Range Show", "provider": "hianime", "id": "e2e-range"}
+    eps = [{"number": str(i), "url": f"https://example.test/{i}"} for i in range(1, 21)]
+    ANIME_CACHE[fav_tok] = {
+        "query": "E2E Range Show", "results": [result], "ts": 0.0,
+        "selected": {"idx": 0, "result": result, "episodes": eps, "meta": None, "current_ep": None},
+    }
+    ANIME_CACHE[rng_tok] = {
+        "query": "E2E Range Show", "results": [result], "ts": 0.0,
+        "selected": {"idx": 0, "result": result, "episodes": eps, "meta": None, "current_ep": None},
+    }
+    cb = MockCallbackQuery(data=f"afav:{fav_tok}:0:1", from_user=user,
+                           message=MockMessage(1, MockChat(uid), text="eps"))
+    await anime_handlers.cb_favorite(mock, cb, fav_tok, "0", True, "1")
+    fav_saved = await _db.db.is_favorite(uid, "hianime", "e2e-range")
+    step(fav_saved, "favorites: toggle adds the anime")
+    msg = MockMessage(2, MockChat(uid), text="/favorites", from_user=user)
+    await anime_handlers.favorites_cmd(mock, msg)
+    fav_card = mock.find(uid)[-1]
+    step("E2E Range Show" in fav_card.text and "favopen:" in str(fav_card.reply_markup), "favorites: /favorites lists it")
+
+    cb = MockCallbackQuery(data=f"arng:{rng_tok}:0", from_user=user,
+                           message=MockMessage(3, MockChat(uid), text="eps"))
+    await anime_handlers.cb_range_prompt(mock, cb, rng_tok, "0")
+    pending = PENDING.pop(uid, None)
+    msg = MockMessage(4, MockChat(uid), text="1-3", from_user=user)
+    await anime_handlers.finish_range(mock, msg, "1-3", pending or {})
+    picker = mock.find(uid)[-1]
+    picker_ok = "Range selected" in picker.text and any(
+        (b.callback_data or "").startswith(f"arr:{rng_tok}:0:1:3") for b in buttons_of(picker.reply_markup))
+    cb = MockCallbackQuery(data=f"arr:{rng_tok}:0:1:3", from_user=user,
+                           message=MockMessage(5, MockChat(uid), text="range"))
+    await anime_handlers.cb_range_start(mock, cb, rng_tok, "0", "1", "3")
+    range_jobs = []
+    while not manager.queue.empty():
+        range_jobs.append(manager.queue.get_nowait())
+    step(picker_ok and [j.episode for j in range_jobs] == ["1", "2", "3"],
+         "range download: '1-3' enqueues 3 episode jobs", f"jobs={[j.episode for j in range_jobs]}")
+    RANGE_STATE.pop(uid, None)
+    await _db.db.remove_favorite(uid, "hianime", "e2e-range")
+
+    # manga range
+    mng_tok = "e2emng01"
+    chapters = [{"num": i, "title": f"Chapter {i}", "url": f"https://m.test/{i}"} for i in range(1, 11)]
+    MANGA_CACHE[mng_tok] = {
+        "query": "E2E Manga", "results": [], "ts": 0.0,
+        "selected": {"idx": 0, "result": {"source": "manhuaplus", "source_name": "ManhuaPlus"},
+                     "series": {"title": "E2E Manga", "chapters": chapters}},
+    }
+    cb = MockCallbackQuery(data=f"mrng:{mng_tok}:0", from_user=user,
+                           message=MockMessage(6, MockChat(uid), text="ch"))
+    await manga_handlers.cb_chapter_range(mock, cb, mng_tok, "0")
+    pending = PENDING.pop(uid, None)
+    msg = MockMessage(7, MockChat(uid), text="2-4", from_user=user)
+    await manga_handlers.finish_manga_range(mock, msg, "2-4", pending or {})
+    manga_jobs = []
+    while not manager.queue.empty():
+        manga_jobs.append(manager.queue.get_nowait())
+    step([j.episode for j in manga_jobs] == ["2", "3", "4"] and all(j.kind == "manga" for j in manga_jobs),
+         "manga range: '2-4' enqueues 3 chapter jobs", f"jobs={[j.episode for j in manga_jobs]}")
+    MANGA_CACHE.pop(mng_tok, None)
+
+    # ---- 13. pagination ±100 + range parser + auto button styles ---------------
+    from autoanime.ui import templates as _tpl
+    from autoanime.ui.keys import DANGER, PRIMARY, SUCCESS, auto_style
+    from autoanime.utils.ranges import parse_range
+    big_s = _tpl.search_result_buttons("tok12345", [{"title": f"T{i}"} for i in range(250)], 15)
+    big_t = _tpl.tube_result_buttons("tok12345", [{"title": f"T{i}", "source_name": "S"} for i in range(250)], 15)
+    big_m = _tpl.pager_rows(lambda p: f"msearch:tok12345:{p}", 15, 25)
+    labels_s = [b.text for row in big_s.inline_keyboard for b in row]
+    labels_t = [b.text for row in big_t.inline_keyboard for b in row]
+    labels_m = [b.text for row in big_m for b in row]
+    step("⏪ -100" in labels_s and "+100 ⏩" in labels_s and "⏪ -100" in labels_t and "+100 ⏩" in labels_t
+         and "⏪ -100" in labels_m and "+100 ⏩" in labels_m,
+         "pagination: ±100 jump buttons on anime / manga / tube lists")
+    pos12, err12 = parse_range("1-12", 24)
+    all_pos, err_all = parse_range("all", 30, max_count=10)
+    step(pos12 == list(range(1, 13)) and err12 is None and all_pos == [] and "10" in (err_all or ""),
+         "range parser: '1-12' + 'all' limit")
+    step(auto_style("Cancel") == DANGER and auto_style("Download") == SUCCESS and auto_style("Info") == PRIMARY,
+         "buttons: auto colour style from label")
+
+    # ---- 14. mapped channel publish + main Download button ---------------------
+    from autoanime.services.jobs import Job as _Job2
+    from autoanime.ui.templates import make_ep_key as _mk_key
+    mapped_id = -1004444444444
+    mock.add_channel(mapped_id, "E2E Mapped Channel", username="e2emapped")
+    await _db.db.set_mapped_channel("Mapped E2E Show", mapped_id, title="E2E Mapped Channel",
+                                    username="e2emapped")
+    mapped_work = Path(TMP) / "mapped_job"
+    mapped_work.mkdir(exist_ok=True)
+    old_cfg = {k: getattr(config, k) for k in (
+        "MAIN_CHANNEL", "LOG_CHANNEL", "CLOUD_CHANNEL", "OG_UPLOAD", "SS_UPLOAD",
+        "ENCODE_ENABLED", "LOG_ON_MAIN", "SEPARATE_CHANNEL_UPLOAD")}
+    try:
+        config.LOG_CHANNEL = 0
+        config.CLOUD_CHANNEL = 0
+        config.OG_UPLOAD = False
+        config.SS_UPLOAD = False
+        config.ENCODE_ENABLED = False
+        config.LOG_ON_MAIN = False
+        config.SEPARATE_CHANNEL_UPLOAD = False
+        mjob = _Job2(kind="episode", user_id=OWNER, chat_id=OWNER, title="Mapped E2E Show",
+                     season="1", episode="5", source="hianime",
+                     qualities=[config.DEFAULT_QUALITY], announce=True)
+        mpanel = LivePanel(mock, OWNER, "<b>start</b>")
+        await mpanel.start()
+        merr = ""
+        try:
+            await asyncio.wait_for(manager._encode_and_publish(mjob, source, mapped_work, mpanel), timeout=120)
+        except Exception as exc:  # noqa: BLE001
+            merr = f"{type(exc).__name__}: {exc}"
+        mrows = await _db.db.get_files(_mk_key("Mapped E2E Show", "1", "5"))
+        m_body = [m for m in mock.find(mapped_id)
+                  if m.reply_markup and "Mapped E2E Show" in ((m.caption or "") + (m.text or ""))
+                  and "Quality" in ((m.caption or "") + (m.text or ""))]
+        m_urls = [b.url for b in buttons_of(m_body[-1].reply_markup) if getattr(b, "url", None)] if m_body else []
+        main_body = [m for m in mock.find(MAIN_CHANNEL)
+                     if m.reply_markup and "Mapped E2E Show" in ((m.caption or "") + (m.text or ""))
+                     and "Quality" in ((m.caption or "") + (m.text or ""))]
+        dl_btn = [b for b in buttons_of(main_body[-1].reply_markup) if b.text == "📥 Download"] if main_body else []
+        step(not merr and mrows and all(int(r["chat_id"]) == mapped_id for r in mrows)
+             and m_body and any("t.me/mock_bot?start=dl_" in (u or "") for u in m_urls)
+             and dl_btn and dl_btn[0].url == "https://t.me/e2emapped",
+             "mapped channel: upload to mapped channel + main Download button",
+             merr or f"files={len(mrows)} mapped_posts={len(m_body)} main_posts={len(main_body)}")
+    finally:
+        for k, v in old_cfg.items():
+            setattr(config, k, v)
+        await _db.db.remove_mapping(anime_key="mapped e2e show")
+
+    # ---- 15. user session: graceful fallback, then working with fake ------------
+    from autoanime.services import user_session
+    from autoanime.testing import MockUserSession
+    user_session.reset_client()
+    old_cfg2 = {k: getattr(config, k) for k in ("SESSION", "API_ID", "API_HASH", "SEPARATE_CHANNEL_UPLOAD", "LOG_CHANNEL")}
+    try:
+        config.SESSION = ""
+        config.SEPARATE_CHANNEL_UPLOAD = True
+        config.LOG_CHANNEL = 0
+        mgr_job = _Job2(kind="episode", user_id=OWNER, chat_id=OWNER, title="E2E Session Fallback", episode="1")
+        target = await manager._resolve_target_channel(mgr_job)
+        notice = mock.find(OWNER)[-1]
+        step(target is None and "SESSION" in notice.text,
+             "user session missing: clear message + main-channel fallback")
+
+        msg = MockMessage(50, MockChat(OWNER), text="/makechannel E2E No Session", from_user=user)
+        await channel_handlers.makechannel_cmd(mock, msg)
+        step("SESSION" in mock.find(OWNER)[-1].text, "user session missing: /makechannel explains what to set")
+
+        fake = MockUserSession(first_channel_id=-100557)
+        user_session.set_client(fake)
+        config.SESSION = "e2e-fake-session"
+        config.API_ID = 1
+        config.API_HASH = "e2e"
+        msg = MockMessage(51, MockChat(OWNER), text="/makechannel E2E Session Show", from_user=user)
+        await channel_handlers.makechannel_cmd(mock, msg)
+        mapped = await _db.db.get_mapped_channel("E2E Session Show")
+        step(mapped is not None and int(mapped["chat_id"]) == -100557 and fake.created and fake.promoted,
+             "user session set: /makechannel creates + maps the channel")
+        await _db.db.remove_mapping(anime_key="e2e session show")
+        msg = MockMessage(52, MockChat(OWNER), text="/makechannel E2E Session Show", from_user=user)
+        await channel_handlers.makechannel_cmd(mock, msg)
+        step(any("E2E Session Show" in (m.text or "") for m in mock.find(OWNER)[-3:]),
+             "user session set: /makechannel works again (reuses channel)")
+        await _db.db.remove_mapping(anime_key="e2e session show")
+    finally:
+        user_session.reset_client()
+        for k, v in old_cfg2.items():
+            setattr(config, k, v)
+
+    # ---- 16. force-sub admin UI --------------------------------------------------
+    from autoanime.utils import fsub as _fsub
+    fsub_cid = -100556
+    mock.add_channel(fsub_cid, "E2E Fsub", username="e2efsub")
+    msg = MockMessage(60, MockChat(OWNER), text="/fsubadd @e2efsub", from_user=user)
+    await channel_handlers.fsubadd_cmd(mock, msg)
+    fch = await _db.db.get_fsub_channel(fsub_cid)
+    step(fch is not None and fch["mode"] == "off", "force-sub: /fsubadd adds the channel")
+    cb = MockCallbackQuery(data=f"fsub:toggle:{fsub_cid}", from_user=user,
+                           message=MockMessage(61, MockChat(OWNER), text="fsub"))
+    await channel_handlers.fsub_callback(mock, cb, "toggle", str(fsub_cid))
+    fch2 = await _db.db.get_fsub_channel(fsub_cid)
+    locked = not await _fsub.is_subscribed(mock, 5002)
+    await _db.db.add_fsub_request(fsub_cid, 5002)
+    unlocked = await _fsub.is_subscribed(mock, 5002)
+    step(fch2 is not None and fch2["mode"] == "on" and locked and unlocked,
+         "force-sub: toggle join-request mode + request counts as subscribed")
+    cb = MockCallbackQuery(data=f"fsub:del:{fsub_cid}", from_user=user,
+                           message=MockMessage(62, MockChat(OWNER), text="fsub"))
+    await channel_handlers.fsub_callback(mock, cb, "del", str(fsub_cid))
+    step(await _db.db.get_fsub_channel(fsub_cid) is None, "force-sub: remove channel from the admin panel")
+
+    # ---- 17. poster channel: add, brand, post flow -------------------------------
+    poster_cid = -100555
+    mock.add_channel(poster_cid, "E2E Poster Ch", username="e2eposter")
+    mock.add_member(poster_cid, OWNER, "creator")
+    msg = MockMessage(70, MockChat(OWNER), text="/addchnl @e2eposter", from_user=user)
+    await channel_handlers.addchnl_cmd(mock, msg)
+    saved_ch = await _db.db.get_user_channel(OWNER, poster_cid)
+    msg = MockMessage(71, MockChat(OWNER), text="/brand E2E Brand", from_user=user)
+    await channel_handlers.brand_cmd(mock, msg)
+    brand_ok = await _db.db.get_user_setting(OWNER, "brand", "") == "E2E Brand"
+    cb = MockCallbackQuery(data="pch:pick", from_user=user,
+                           message=MockMessage(72, MockChat(OWNER), text="pick"))
+    await channel_handlers.cb_post(mock, cb, "pick", f"{poster_cid}:-")
+    pending = PENDING.pop(OWNER, None)
+    msg = MockMessage(73, MockChat(OWNER), text="E2E channel post", from_user=user)
+    await channel_handlers.finish_post_text(mock, msg, "E2E channel post", pending or {})
+    pending = PENDING.pop(OWNER, None)
+    msg = MockMessage(74, MockChat(OWNER), text="Watch - https://example.com | Join - t.me/e2eposter",
+                      from_user=user)
+    await channel_handlers.finish_post_buttons(mock, msg, "Watch - https://example.com | Join - t.me/e2eposter",
+                                               pending or {})
+    cb = MockCallbackQuery(data="pch:go", from_user=user,
+                           message=MockMessage(75, MockChat(OWNER), text="preview"))
+    await channel_handlers.cb_post(mock, cb, "go", "")
+    posted = [m for m in mock.find(poster_cid) if "E2E channel post" in ((m.text or "") + (m.caption or ""))]
+    posted_urls = [b.url for b in buttons_of(posted[-1].reply_markup) if getattr(b, "url", None)] if posted else []
+    step(saved_ch is not None and brand_ok and posted
+         and "https://example.com" in posted_urls and "https://t.me/e2eposter" in posted_urls,
+         "poster channel: /addchnl + /brand + post with buttons")
+    await _db.db.remove_user_channel(OWNER, poster_cid)
+    POST_FLOW.pop(OWNER, None)
+
+    # ---- 18. admin session guard + /getlog file ----------------------------------
+    log_file = Path(TMP) / "AutoAnimeBot.log"
+    log_file.write_text("2026-01-01 00:00:00 INFO e2e log line\n")
+    old_cfg3 = {k: getattr(config, k) for k in ("SESSION", "API_ID", "API_HASH", "LOG_FILE",
+                                                "SEPARATE_CHANNEL_UPLOAD")}
+    try:
+        config.SESSION = ""
+        config.API_ID = 0
+        config.API_HASH = ""
+        config.LOG_FILE = str(log_file)
+        await _db.db.set_setting("separate_upload", "0")
+        config.SEPARATE_CHANNEL_UPLOAD = False
+        user_session.reset_client()
+        cb = MockCallbackQuery(data="adm:toggle:separate_upload", from_user=user,
+                               message=MockMessage(80, MockChat(OWNER), text="manage"))
+        await admin_handlers.cb_admin(mock, cb, "toggle", "separate_upload")
+        guarded = (not config.SEPARATE_CHANNEL_UPLOAD) and cb.answers and cb.answers[-1][1] \
+            and "SESSION" in (cb.answers[-1][0] or "")
+        step(guarded, "admin: separate-channel toggle refuses without SESSION + explains")
+        msg = MockMessage(81, MockChat(OWNER), text="/getlog", from_user=user)
+        await admin_handlers.getlog_cmd(mock, msg)
+        docs = [m for m in mock.find(OWNER) if m.kind == "document"]
+        step(bool(docs) and "AutoAnimeBot.log" in (docs[-1].caption or ""), "/getlog sends the log file")
+    finally:
+        for k, v in old_cfg3.items():
+            setattr(config, k, v)
 
     # ---- summary --------------------------------------------------------------
     passed = sum(1 for ok, _, _ in RESULTS if ok)

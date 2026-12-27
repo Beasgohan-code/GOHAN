@@ -117,6 +117,7 @@ async def cb_search_page(client, cb, token: str, page: str) -> None:
     if not entry:
         await answer_cb(cb, "This search expired. Send the name again.", alert=True)
         return
+    entry["page"] = int(page)
     await edit_card(
         client, cb.message.chat.id, cb.message.id,
         cards.tube_search_header(entry["query"], len(entry["results"])),
@@ -137,6 +138,8 @@ async def cb_pick(client, cb, token: str, idx: str) -> None:
         return
     r = results[i]
     entry["selected"] = {"idx": i, "result": r}
+    pages = max(1, (len(results) + 9) // 10)
+    entry["page"] = min(pages, i // 10 + 1)
     await edit_card(
         client, cb.message.chat.id, cb.message.id,
         cards.tube_quality_header(r["title"], r.get("source_name") or "yt-dlp"),
@@ -153,7 +156,7 @@ async def cb_back(client, cb, token: str) -> None:
     await edit_card(
         client, cb.message.chat.id, cb.message.id,
         cards.tube_search_header(entry["query"], len(entry["results"])),
-        tube_result_buttons(token, entry["results"], 1),
+        tube_result_buttons(token, entry["results"], int(entry.get("page", 1))),
     )
     await answer_cb(cb)
 

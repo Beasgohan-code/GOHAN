@@ -87,10 +87,20 @@ async def get_episodes(provider_id: str, anime_id: str) -> list[dict]:
             for e in eps
         ]
 
-    try:
-        eps = await asyncio.wait_for(asyncio.to_thread(work), timeout=45)
-    except Exception as exc:  # noqa: BLE001
-        log.warning("episode list failed %s/%s: %s", provider_id, raw_id, exc)
+    eps = None
+    last_exc: Exception | None = None
+    for attempt in (1, 2):
+        try:
+            eps = await asyncio.wait_for(asyncio.to_thread(work), timeout=45)
+            last_exc = None
+            break
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            if attempt == 1:
+                log.info("episode list retry %s/%s: %s", provider_id, raw_id, exc)
+                await asyncio.sleep(0.5)
+    if last_exc is not None or eps is None:
+        log.warning("episode list failed %s/%s: %s", provider_id, raw_id, last_exc)
         return []
     try:
         eps.sort(key=lambda e: float(e["number"]))

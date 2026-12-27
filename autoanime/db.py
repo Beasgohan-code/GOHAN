@@ -1,7 +1,9 @@
 """SQLite storage (no external database needed).
 
 Tables: users, admins, settings, user_settings, files (button file store),
-uploads (tracker de-duplication), tracks (followed anime titles).
+uploads (tracker de-duplication), tracks (followed anime titles),
+favorites, mapped_channels, fsub_channels, fsub_requests, anime_channels,
+user_channels (poster channels).
 """
 
 from __future__ import annotations
@@ -37,6 +39,35 @@ CREATE TABLE IF NOT EXISTS uploads (
 CREATE TABLE IF NOT EXISTS tracks (
     id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE,
     chat_id INTEGER, added_by INTEGER, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS favorites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER,
+    provider TEXT, anime_id TEXT, title TEXT, created_at TEXT,
+    UNIQUE(user_id, provider, anime_id)
+);
+CREATE TABLE IF NOT EXISTS mapped_channels (
+    chat_id INTEGER PRIMARY KEY, title TEXT, username TEXT,
+    invite_link TEXT, added_by INTEGER, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS mapped_anime (
+    anime_key TEXT, chat_id INTEGER, created_at TEXT,
+    PRIMARY KEY (anime_key, chat_id)
+);
+CREATE TABLE IF NOT EXISTS fsub_channels (
+    chat_id INTEGER PRIMARY KEY, title TEXT, username TEXT,
+    invite_link TEXT, mode TEXT DEFAULT 'off', added_at TEXT
+);
+CREATE TABLE IF NOT EXISTS fsub_requests (
+    chat_id INTEGER, user_id INTEGER, requested_at TEXT,
+    PRIMARY KEY (chat_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS anime_channels (
+    anime_key TEXT PRIMARY KEY, chat_id INTEGER, title TEXT,
+    username TEXT, invite_link TEXT, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS user_channels (
+    user_id INTEGER, chat_id INTEGER, title TEXT, username TEXT,
+    invite_link TEXT, created_at TEXT, PRIMARY KEY (user_id, chat_id)
 );
 """
 
@@ -203,6 +234,250 @@ class Database:
         def work(conn):
             rows = conn.execute("SELECT * FROM files WHERE ep_key = ?", (ep_key,)).fetchall()
             return [dict(r) for r in rows]
+        return await self._run(work)
+
+
+    # ----------------------------------------------------------- favorites
+    async def add_favorite(self, user_id: int, provider: str, anime_id: str,
+                           title: str) -> None:
+        def work(conn):
+            conn.execute(
+                """INSERT INTO favorites (user_id, provider, anime_id, title, created_at)
+                   VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(user_id, provider, anime_id) DO UPDATE SET title = excluded.title""",
+                (int(user_id), provider, str(anime_id), title or "Unknown", _now()),
+            )
+        await self._run(work)
+
+    async def remove_favorite(self, user_id: int, provider: str, anime_id: str) -> bool:
+        def work(conn):
+            cur = conn.execute(
+                "DELETE FROM favorites WHERE user_id = ? AND provider = ? AND anime_id = ?",
+                (int(user_id), provider, str(anime_id)),
+            )
+            return cur.rowcount > 0
+        return await self._run(work)
+
+    async def is_favorite(self, user_id: int, provider: str, anime_id: str) -> bool:
+        def work(conn):
+            row = conn.execute(
+                "SELECT 1 FROM favorites WHERE user_id = ? AND provider = ? AND anime_id = ?",
+                (int(user_id), provider, str(anime_id)),
+            ).fetchone()
+            return row is not None
+        return await self._run(work)
+
+    async def list_favorites(self, user_id: int) -> list[dict]:
+        def work(conn):
+            rows = conn.execute(
+                "SELECT id, provider, anime_id, title, created_at FROM favorites "
+                "WHERE user_id = ? ORDER BY id DESC",
+                (int(user_id),),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        return await self._run(work)
+
+    # ------------------------------------------------------ mapped channels
+    async def set_mapped_channel(self, anime_key: str, chat_id: int, *,
+                                 title: str = "", username: str = "",
+                                 invite_link: str = "", added_by: int = 0) -> None:
+        key = " ".join(str(anime_key or "").lower().split())
+        if not key:
+            return
+
+        def work(conn):
+            conn.execute(
+                """INSERT INTO mapped_channels (chat_id, title, username, invite_link, added_by, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(chat_id) DO UPDATE SET
+                       title = COALESCE(NULLIF(excluded.title, ''), mapped_channels.title),
+                       username = COALESCE(NULLIF(excluded.username, ''), mapped_channels.username),
+                       invite_link = COALESCE(NULLIF(excluded.invite_link, ''), mapped_channels.invite_link)""",
+                (int(chat_id), title or "", username or "", invite_link or "", int(added_by or 0), _now()),
+            )
+            conn.execute(
+                """INSERT INTO mapped_anime (anime_key, chat_id, created_at) VALUES (?, ?, ?)
+                   ON CONFLICT(anime_key, chat_id) DO UPDATE SET created_at = excluded.created_at""",
+                (key, int(chat_id), _now()),
+            )
+        await self._run(work)
+
+    async def remove_mapping(self, *, anime_key: str | None = None,
+                             chat_id: int | None = None) -> int:
+        def work(conn):
+            n = 0
+            if anime_key:
+                key = " ".join(str(anime_key).lower().split())
+                cur = conn.execute("DELETE FROM mapped_anime WHERE anime_key = ?", (key,))
+                n += cur.rowcount
+            if chat_id is not None:
+                cur = conn.execute("DELETE FROM mapped_anime WHERE chat_id = ?", (int(chat_id),))
+                n += cur.rowcount
+                conn.execute("DELETE FROM mapped_channels WHERE chat_id = ?", (int(chat_id),))
+            # drop channel rows that no longer map any anime
+            conn.execute("DELETE FROM mapped_channels WHERE chat_id NOT IN (SELECT DISTINCT chat_id FROM mapped_anime)")
+            return n
+        return await self._run(work)
+
+    async def list_mappings(self) -> list[dict]:
+        def work(conn):
+            rows = conn.execute(
+                """SELECT m.anime_key, m.chat_id, c.title, c.username, c.invite_link, m.created_at
+                   FROM mapped_anime m LEFT JOIN mapped_channels c ON c.chat_id = m.chat_id
+                   ORDER BY m.anime_key"""
+            ).fetchall()
+            return [dict(r) for r in rows]
+        return await self._run(work)
+
+    async def get_mapped_channel(self, title: str) -> dict | None:
+        """Find the mapped channel for an anime title.
+
+        An entry matches when the stored key equals the title or is a long
+        enough part of it (the same rule AniwatchTvdl uses).
+        """
+        low = " ".join(str(title or "").lower().split())
+        if not low:
+            return None
+        rows = await self.list_mappings()
+        best = None
+        for row in rows:
+            key = row.get("anime_key") or ""
+            if not key:
+                continue
+            if key == low or (len(key) > 3 and key in low) or (len(low) > 3 and low in key):
+                if best is None or len(key) > len(best.get("anime_key") or ""):
+                    best = row
+        return best
+
+    # -------------------------------------------------- force-sub channels
+    async def add_fsub_channel(self, chat_id: int, *, title: str = "", username: str = "",
+                               invite_link: str = "", mode: str = "off") -> None:
+        def work(conn):
+            conn.execute(
+                """INSERT INTO fsub_channels (chat_id, title, username, invite_link, mode, added_at)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(chat_id) DO UPDATE SET
+                       title = COALESCE(NULLIF(excluded.title, ''), fsub_channels.title),
+                       username = COALESCE(NULLIF(excluded.username, ''), fsub_channels.username),
+                       invite_link = COALESCE(NULLIF(excluded.invite_link, ''), fsub_channels.invite_link)""",
+                (int(chat_id), title or "", username or "", invite_link or "",
+                 "on" if str(mode).lower() == "on" else "off", _now()),
+            )
+        await self._run(work)
+
+    async def remove_fsub_channel(self, chat_id: int) -> bool:
+        def work(conn):
+            cur = conn.execute("DELETE FROM fsub_channels WHERE chat_id = ?", (int(chat_id),))
+            conn.execute("DELETE FROM fsub_requests WHERE chat_id = ?", (int(chat_id),))
+            return cur.rowcount > 0
+        return await self._run(work)
+
+    async def list_fsub_channels(self) -> list[dict]:
+        def work(conn):
+            rows = conn.execute("SELECT * FROM fsub_channels ORDER BY added_at").fetchall()
+            return [dict(r) for r in rows]
+        return await self._run(work)
+
+    async def get_fsub_channel(self, chat_id: int) -> dict | None:
+        def work(conn):
+            row = conn.execute("SELECT * FROM fsub_channels WHERE chat_id = ?", (int(chat_id),)).fetchone()
+            return dict(row) if row else None
+        return await self._run(work)
+
+    async def set_fsub_mode(self, chat_id: int, mode: str) -> None:
+        def work(conn):
+            conn.execute(
+                "UPDATE fsub_channels SET mode = ? WHERE chat_id = ?",
+                ("on" if str(mode).lower() == "on" else "off", int(chat_id)),
+            )
+        await self._run(work)
+
+    async def add_fsub_request(self, chat_id: int, user_id: int) -> None:
+        def work(conn):
+            conn.execute(
+                """INSERT INTO fsub_requests (chat_id, user_id, requested_at) VALUES (?, ?, ?)
+                   ON CONFLICT(chat_id, user_id) DO UPDATE SET requested_at = excluded.requested_at""",
+                (int(chat_id), int(user_id), _now()),
+            )
+        await self._run(work)
+
+    async def has_fsub_request(self, chat_id: int, user_id: int) -> bool:
+        def work(conn):
+            row = conn.execute(
+                "SELECT 1 FROM fsub_requests WHERE chat_id = ? AND user_id = ?",
+                (int(chat_id), int(user_id)),
+            ).fetchone()
+            return row is not None
+        return await self._run(work)
+
+    async def remove_fsub_request(self, chat_id: int, user_id: int) -> None:
+        def work(conn):
+            conn.execute("DELETE FROM fsub_requests WHERE chat_id = ? AND user_id = ?",
+                         (int(chat_id), int(user_id)))
+        await self._run(work)
+
+    async def list_fsub_requests(self, chat_id: int) -> list[int]:
+        def work(conn):
+            rows = conn.execute("SELECT user_id FROM fsub_requests WHERE chat_id = ? ORDER BY requested_at",
+                                (int(chat_id),)).fetchall()
+            return [int(r[0]) for r in rows]
+        return await self._run(work)
+
+    # ------------------------------------------------- separate anime rooms
+    async def get_anime_channel(self, anime_key: str) -> dict | None:
+        key = " ".join(str(anime_key or "").lower().split())
+        def work(conn):
+            row = conn.execute("SELECT * FROM anime_channels WHERE anime_key = ?", (key,)).fetchone()
+            return dict(row) if row else None
+        return await self._run(work)
+
+    async def save_anime_channel(self, anime_key: str, chat_id: int, *, title: str = "",
+                                 username: str = "", invite_link: str = "") -> None:
+        key = " ".join(str(anime_key or "").lower().split())
+        def work(conn):
+            conn.execute(
+                """INSERT INTO anime_channels (anime_key, chat_id, title, username, invite_link, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(anime_key) DO UPDATE SET
+                       chat_id = excluded.chat_id, title = excluded.title,
+                       username = excluded.username, invite_link = excluded.invite_link""",
+                (key, int(chat_id), title or "", username or "", invite_link or "", _now()),
+            )
+        await self._run(work)
+
+    # ---------------------------------------------- poster user channels
+    async def add_user_channel(self, user_id: int, chat_id: int, *, title: str = "",
+                               username: str = "", invite_link: str = "") -> None:
+        def work(conn):
+            conn.execute(
+                """INSERT INTO user_channels (user_id, chat_id, title, username, invite_link, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(user_id, chat_id) DO UPDATE SET
+                       title = excluded.title, username = excluded.username,
+                       invite_link = excluded.invite_link""",
+                (int(user_id), int(chat_id), title or "", username or "", invite_link or "", _now()),
+            )
+        await self._run(work)
+
+    async def remove_user_channel(self, user_id: int, chat_id: int) -> bool:
+        def work(conn):
+            cur = conn.execute("DELETE FROM user_channels WHERE user_id = ? AND chat_id = ?",
+                               (int(user_id), int(chat_id)))
+            return cur.rowcount > 0
+        return await self._run(work)
+
+    async def list_user_channels(self, user_id: int) -> list[dict]:
+        def work(conn):
+            rows = conn.execute("SELECT * FROM user_channels WHERE user_id = ? ORDER BY created_at",
+                                (int(user_id),)).fetchall()
+            return [dict(r) for r in rows]
+        return await self._run(work)
+
+    async def get_user_channel(self, user_id: int, chat_id: int) -> dict | None:
+        def work(conn):
+            row = conn.execute("SELECT * FROM user_channels WHERE user_id = ? AND chat_id = ?",
+                               (int(user_id), int(chat_id))).fetchone()
+            return dict(row) if row else None
         return await self._run(work)
 
     # ------------------------------------------------------- dedup / tracks

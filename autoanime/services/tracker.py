@@ -26,9 +26,16 @@ db = db_module.db
 
 def _parse_feed(url: str, timeout: float = 25.0) -> list[dict]:
     import requests
-    r = requests.get(url, timeout=timeout, headers={"User-Agent": "auto-anime-bot/1.0"})
-    r.raise_for_status()
-    feed = feedparser.parse(r.content)
+    from autoanime.utils.retry import sync_retry
+
+    def fetch():
+        r = requests.get(url, timeout=timeout, headers={"User-Agent": "auto-anime-bot/1.0"})
+        r.raise_for_status()
+        return r.content
+
+    feed = feedparser.parse(sync_retry(fetch, attempts=2, delay=0.6, label="tracker feed"))
+    if getattr(feed, "bozo", 0) and not (feed.entries or []):
+        log.warning("tracker feed %s is malformed: %s", url, getattr(feed, "bozo_exception", "?"))
     items = []
     for e in feed.entries or []:
         title = e.get("title") or ""

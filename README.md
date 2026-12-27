@@ -226,6 +226,143 @@ Live check: `python scripts/healthcheck.py --tube` → **12/12 KEEP** (search hi
 
 ---
 
+## 🔄 Pass 4 — full reference parity, polish, channels
+
+Pass 4 closes the gaps left by pass 2. New in this pass:
+
+- **Mapped channels** — `/setmap <channel> <anime name>`, `/maplist`, `/unmap`.
+  Episodes of a mapped anime upload to its channel with quality deep-link
+  buttons. The main channel card shows a **📥 Download** button that opens the
+  mapped channel. `/manage` → **Mapping mode** switches between *batch* (main
+  channel = Download button) and *single* (main channel keeps quality buttons).
+- **User session** — `SESSION` (Telethon string session) unlocks `/makechannel
+  <anime>` (create a channel, promote the bot, export an invite link, map the
+  anime) and `SEPARATE_CHANNEL_UPLOAD` (auto channel per anime + user-session
+  uploads up to 4 GB). Without `SESSION` the bot says exactly what to set, logs
+  a warning, and falls back to the normal main-channel upload.
+- **Favorites** — ❤/🤍 button on every episode list, `/favorites` with paging,
+  tap a favorite to open its episodes again.
+- **Batch ranges** — **🔢 Range** on episode lists and chapter lists accepts
+  `1-12`, `5-`, `7` or `all` (cap: `MAX_RANGE_EPISODES`, default 100). Anime
+  ranges get a quality toggle picker (✅ marks) and queue one job per episode;
+  manga ranges queue one job per chapter.
+- **±100 pagination everywhere** — anime results, episode lists, manga results,
+  manga chapters and tube results use 10 items per page with `⏪ -100` /
+  `+100 ⏩` jumps (10 pages), plus Prev / Next.
+- **Force-sub admin UI** — `/fsub` (or 📡 Force-Sub in `/manage`): add, remove,
+  switch a channel between *join channel* and *join-request* mode, set an invite
+  link. `/fsubadd`, `/fsubdel`, `/fsubapprove`. Checks run across every channel
+  (`FORCESUB_CHANNEL` still works as a legacy fallback). In join-request mode a
+  pending request counts as joined; the "✅ I Joined" button records it, and a
+  join-request handler is registered when the client library supports it.
+- **Poster channels** — `/addchnl <channel>` (bot + user must be admins),
+  `/mychnls`, `/removechnl`, `/brand <text>` (or 🎨 Brand on a poster).
+  **📣 Post to Channel** on every poster: pick a channel → send caption/text →
+  send buttons (`Text - link`, rows split with `|`) → preview → post. The
+  user's brand text is drawn on their posters.
+- **Polish** — buttons get an automatic colour when no style is given (danger:
+  cancel/back/remove, success: download/add/start, else primary); richer
+  `/stats` (disk, DB size, queue/active, admins, session, mappings); rotating
+  `AutoAnimeBot.log` in `DATA_DIR` + `/getlog` (sends the file, or the tail when
+  big); broadcast supports media copy and `/cancel`; `/getlog` + log file from
+  the manage card; `ALLOWED_USERS` enforced in both gates; tube progress/card
+  labels say **Video** instead of Episode; double callback answers removed;
+  `/sources` respects `MANGA_ADULT_SOURCES`.
+- **Fixes / reliability** — manga job now really fetches the AniList synopsis
+  (it was cleared before); tracker feed fetch (2 tries), episode-list fetch
+  (2 tries) and job download acquisition (1 retry with progress note) retry;
+  malformed feeds are logged; mapped-channel and session failures log clear
+  warnings instead of crashing a job.
+
+### Parity checklist — AutoAnimeBot (kaif-00z/AutoAnimeBot)
+
+| Feature | Status | Notes |
+|---|---|---|
+| RSS auto-upload tracker (feeds, tracked titles, track-all) | Done | `services/tracker.py`; feed fetch retries and logs malformed feeds |
+| Quality set + FFmpeg encode (5 profiles) | Done | 480p / 720p / 1080p / 1080p HEVC / 4K |
+| Original file upload toggle (OG) | Done | `/manage` toggle + Original button |
+| Button file store + deep links | Done | quality buttons in PM and `t.me/...?start=dl_` links in channels |
+| Main / backup / log channels, log-on-main | Done | env + `/manage` |
+| Samples & screenshots bundle | Done | `SS_UPLOAD` + `CLOUD_CHANNEL` |
+| Separate anime channel + user-session upload | Done | pass 4: `/makechannel`, `SEPARATE_CHANNEL_UPLOAD`, graceful without `SESSION` |
+| Force-sub channel | Done | pass 4: DB multi-channel + admin UI + request mode |
+| Mapped channels (series → channel) | Done | pass 4: `/setmap`, `/maplist`, `/unmap`, main Download button |
+| Favorites | Done | pass 4 |
+| Batch range download (`1-12`, `all`) | Done | pass 4 |
+| ±100 pagination | Done | pass 4 everywhere |
+| Auto-delete PM card | Done | `/autodel`, `AUTO_DELETE_SECS` |
+| Auto-restart every day | Done | scheduler |
+| Broadcast | Done | text or media copy, `/cancel` stops it |
+| Admin log file + `/getlog` | Done | pass 4: rotating `AutoAnimeBot.log`, sent as document/tail |
+| Admin panel toggles, stats, admins, ban/unban | Done | `/manage`, `/stats`, `/addadmin`, `/rmadmin`, `/ban`, `/unban` |
+| `ALLOWED_USERS` allowlist | Done | enforced in `gate` and `gate_callback` |
+| Torrent (aria2) acquisition | Done | `_acquire_torrent` |
+| MongoDB storage (`MONGO_SRV`) | Not done | SQLite is the single store; keeping one database avoids split state. `MONGO_SRV` is still read by config for compatibility only |
+| Interactive env/deploy generator (`auto_env_gen.py`, Heroku `app.json`) | Not done | interactive secret generator is intentionally not ported; use `.env.example` and set secrets in the host panel |
+
+### Parity checklist — Anime-Poster-Bot (abhinai2244/Anime-Poster-Bot)
+
+| Feature | Status | Notes |
+|---|---|---|
+| 14 poster styles on AniList data | Done | `dataset.py`, `/poster`, `/styles` |
+| Art cycling (poster / character) | Done | 🖼 Next Art |
+| Send PNG file | Done | 📁 PNG File |
+| User brand text on posters | Done | pass 4: `/brand` or 🎨 Brand; falls back to `BRAND_NAME` |
+| Poster channels (`/addchnl`, `/mychnls`, `/removechnl`) | Done | pass 4: checks bot + user are admins; invite link captured |
+| Post rendered poster to a channel | Done | pass 4: 📣 Post to Channel → text → buttons → preview → post (photo caption ≤1024, long text follows as a message) |
+| Button builder (`Text - link`, `|` rows) | Done | pass 4: validated, max 4 per row / 10 rows, clear errors |
+| Force-sub gate | Done | shared multi-channel force-sub |
+| MongoDB user/channel store | Not done | SQLite tables `user_channels` + `user_settings` instead |
+| AES-256-GCM sealed image protection | Not done | our watermark is LSB text; sealed/encrypted images are not portable to Telegram (re-encode strips them) and add key handling. Normal share protection is done with the brand watermark |
+
+### Parity checklist — AniwatchTvdl (abhinai2244/AniwatchTvdl)
+
+| Feature | Status | Notes |
+|---|---|---|
+| Multi-source anime search → episodes → streams | Done | 4 healthy providers (hianime, anikoto, animesalt, animegg) |
+| Channel cards with quality deep-link buttons | Done | PM callback buttons + channel `dl_` links |
+| Separate channel per anime via user session | Done | pass 4: `/makechannel`, auto channel, bot promoted, invite exported |
+| Title → channel mapping | Done | pass 4: `/setmap`, `/maplist`, `/unmap`, longest-key match |
+| Main channel Download button for mapped anime | Done | pass 4 |
+| Mapping batch / single mode | Done | `/manage` → Mapping mode (batch: Download-only main card, single: quality buttons) |
+| Force-sub channels (add/toggle/remove) | Done | pass 4: `/fsub` admin panel + `/fsubadd` / `/fsubdel` / `/fsubapprove` |
+| Join-request mode | Done | pass 4: request counts as joined; "I Joined" records it; handler auto-registers when the library exposes join requests |
+| Favorites | Done | pass 4 |
+| Range / batch download (`1-12`, `all`) | Done | pass 4: anime (with quality picker) and manga |
+| ±100 pagination | Done | pass 4 |
+| Auto button colours by label | Done | pass 4: `keys.auto_style` |
+| `/stats`, `/broadcast`, `/ban`, `/add_admin` / `/rm_admin` | Done | plus `/cancel` for broadcasts |
+| Site crawl of ongoing/active source (animetsu) | Not done | scraping a third-party site's catalogue is fragile and duplicates the RSS tracker + multi-source search; only providers with a real API/download path are shipped |
+
+### Pass 4 checks (run here)
+
+| Check | Result |
+|---|---|
+| `.venv/bin/ruff check .` | All checks passed |
+| `.venv/bin/pytest -q` | 68 passed (30 new in `tests/test_pass4.py`) |
+| `scripts/selfcheck.py --encode` | 64/64 |
+| `scripts/e2e_test.py` | 38/38 (mock client; 18 new pass-4 checks incl. mapped upload, session fallback, force-sub UI, poster post) |
+| `scripts/healthcheck.py` (manga) | 15/15 sources |
+| `scripts/healthcheck.py --anime` | 4/4 providers |
+| `scripts/healthcheck.py --tube` | 12/12 tube sources |
+| Live encode test | 5/5 qualities + thumbnail + probe |
+
+### Needs a real bot token / user session to confirm
+
+- Real `BOT_TOKEN` + channel ids: posting to a mapped channel, the main-channel
+  Download button, and real admin checks (`get_chat`, `get_chat_member`).
+- Real `SESSION` (Telethon) + `API_ID` / `API_HASH`: `/makechannel` creating a
+  real channel, promoting the bot, exporting the invite link, 4 GB user-session
+  uploads, and `SEPARATE_CHANNEL_UPLOAD` auto-created channels. All of this was
+  tested only with the mock user-session adapter (`MockUserSession`).
+- Real force-sub channel: membership checks, invite links, approve-request call
+  in Telegram, and automatic join-request capture (only when the installed
+  wzgram exposes `ChatJoinRequestHandler`; the installed version here does not,
+  so request-mode was verified through the recorded-request path).
+- Poster post flow in a real channel with a real user admin account.
+- `/getlog` document upload in a real chat (file sending itself is covered by
+  the mock client).
+
 ## 🚀 Quick start
 
 ```bash

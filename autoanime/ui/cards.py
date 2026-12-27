@@ -49,6 +49,7 @@ def home_card(name: str, user_name: str, stats: dict) -> str:
             "<b>Posters</b> — /poster &lt;name&gt; (14 styles)",
             "<b>Schedule</b> — /ongoing (today's releases, IST)",
             "<b>Auto upload</b> — /track &lt;title&gt; or let the tracker work",
+            "<b>Favorites &amp; ranges</b> — ❤ on a series, then download E1–E12 or all",
         ]))
     )
     return _shell(f"✦ {name} ✦", body, "Fast • Clean • Automated")
@@ -62,7 +63,8 @@ def home_buttons():
          btn("🎨 Posters", "hint:poster", style=PRIMARY, raw=True)],
         [btn("📅 Ongoing", "ongoing:0", style=PRIMARY, raw=True),
          btn("🗓️ Schedule", "schedule:0", style=PRIMARY, raw=True)],
-        [btn("⚙️ Settings", "settings", style=PRIMARY, raw=True)],
+        [btn("❤ Favorites", "favs:1", style=PRIMARY, raw=True),
+         btn("⚙️ Settings", "settings", style=PRIMARY, raw=True)],
         [btn("📖 Help", "help", style=PRIMARY, raw=True),
          btn("📢 Channel", url=MAIN_CHANNEL_URL, style=PRIMARY, raw=True)],
     )
@@ -130,10 +132,11 @@ def _quality_note(key: str) -> str:
 
 # -------------------------------------------------------------- episode cards
 def progress_card(*, title: str, episode: str, stage: str, percent: float,
-                  rows: list[tuple[str, str]], extra_note: str | None = None) -> str:
+                  rows: list[tuple[str, str]], extra_note: str | None = None,
+                  episode_label: str = "Episode") -> str:
     bar = progress_bar(percent, 16)
     body = (
-        f"<p><b>{escape(title)}</b> — Episode <b>{escape(episode)}</b></p>"
+        f"<p><b>{escape(title)}</b> — {escape(episode_label)} <b>{escape(episode)}</b></p>"
         + rich_pre(f"{bar} {percent:5.1f}%   {escape(stage)}")
         + rich_kv_table(rows)
     )
@@ -144,7 +147,7 @@ def progress_card(*, title: str, episode: str, stage: str, percent: float,
 
 def done_card(*, title: str, season: str, episode: str, files: list[dict],
               synopsis: str = "", ep_key: str = "", channel_url: str = MAIN_CHANNEL_URL,
-              support_url: str = SUPPORT_URL) -> str:
+              support_url: str = SUPPORT_URL, episode_label: str = "Episode") -> str:
     rows = []
     for f in files:
         ok = "✅" if f.get("ok") else "❌"
@@ -152,10 +155,9 @@ def done_card(*, title: str, season: str, episode: str, files: list[dict],
             f"{ok} <b>{escape(f.get('label', '?'))}</b>",
             escape(human_size(f.get("size"))) if f.get("ok") else escape(str(f.get("error", "failed"))[:60]),
         ))
-    body = (
-        f"<p><b>✦ {escape(title)} ✦</b><br/>Season <b>{escape(season)}</b> · Episode <b>{escape(episode)}</b></p>"
-        + rich_table(["<b>Quality</b>", "<b>File</b>"], rows)
-    )
+    head = (f"<p><b>✦ {escape(title)} ✦</b><br/></p>" if episode_label == "Video"
+            else f"<p><b>✦ {escape(title)} ✦</b><br/>Season <b>{escape(season)}</b> · Episode <b>{escape(episode)}</b></p>")
+    body = head + rich_table(["<b>Quality</b>", "<b>File</b>"], rows)
     if synopsis:
         body += rich_note(f"“{escape(truncate(synopsis, 360))}”", expandable=True)
     body += rich_kv_table([("🎁 How to get", "Tap a quality button on this card — the file arrives in your private chat.")])
@@ -220,19 +222,29 @@ def tracker_card(tracks: list[dict], track_all: bool) -> str:
     return _shell("📡 Ongoing tracker", body)
 
 
-def fsub_card(channel_url: str, channel_title: str = "our channel") -> str:
-    return _shell(
-        "🔒 Join required",
-        f"<p>Please join <b>{escape(channel_title)}</b> to use this bot.</p>"
-        + rich_note("Tap the button below, join, then press “✅ I Joined”."),
-    )
+def fsub_card(channels, channel_title: str = "") -> str:
+    """channels: list[(title, url)] or a single URL string (legacy)."""
+    if isinstance(channels, str):
+        channels = [(channel_title or "our channel", channels)]
+    n = len(channels)
+    if n <= 1:
+        title = channels[0][0] if n else "our channel"
+        body = (f"<p>Please join <b>{escape(title)}</b> to use this bot.</p>"
+                + rich_note("Tap the button below, join, then press “✅ I Joined”."))
+    else:
+        body = (f"<p>Please join <b>{n}</b> channels to use this bot.</p>"
+                + rich_list([escape(t) for t, _ in channels])
+                + rich_note("Join every channel, then press “✅ I Joined”."))
+    return _shell("🔒 Join required", body)
 
 
-def fsub_buttons(channel_url: str):
-    return kb(
-        [btn("📢 Join Channel", url=channel_url, style=SUCCESS, raw=True)],
-        [btn("✅ I Joined", "fsub:check", style=PRIMARY, raw=True)],
-    )
+def fsub_buttons(channels):
+    """channels: list[(title, url)] or a single URL string (legacy)."""
+    if isinstance(channels, str):
+        channels = [("Join Channel", channels)]
+    rows = [[btn(f"📢 {title}"[:50], url=url, style=SUCCESS, raw=True)] for title, url in channels[:8]]
+    rows.append([btn("✅ I Joined", "fsub:check", style=PRIMARY, raw=True)])
+    return kb(*rows)
 
 
 def banned_card() -> str:
@@ -259,6 +271,8 @@ def poster_buttons(token: str, style_id: int):
          btn("Style ▶", f"pstyle:{token}:{style_id % 14 + 1}", style=PRIMARY)],
         [btn("🖼 Next Art", f"part:{token}", style=SUCCESS, raw=True),
          btn("📁 PNG File", f"ppng:{token}", style=SUCCESS, raw=True)],
+        [btn("📣 Post to Channel", f"pch:post:{token}", style=SUCCESS, raw=True),
+         btn("🎨 Brand", "pch:brand", style=PRIMARY, raw=True)],
         [btn("🏠 Home", "home", style=DANGER)],
     )
 
@@ -345,3 +359,90 @@ def prompt_card(title: str, body: str) -> str:
 
 def simple_card(title: str, body: str, footer: str | None = None) -> str:
     return _shell(title, f"<p>{body}</p>", footer)
+
+
+# ------------------------------------------------------- pass 4 channel cards
+def favorites_card(items: list[dict], page: int = 1, per_page: int = 10) -> str:
+    if not items:
+        return _shell("❤ Favorites", "<p>No favorites yet.</p>"
+                      + rich_note("Open any anime and tap “🤍 Add fav” to keep it here."))
+    total_pages = max(1, (len(items) + per_page - 1) // per_page)
+    page = max(1, min(page, total_pages))
+    start = (page - 1) * per_page
+    rows = []
+    for it in items[start:start + per_page]:
+        rows.append([f"<b>{escape(it['title'])}</b>", escape(it["provider"])])
+    body = (rich_kv_table(rows)
+            + rich_note(f"Page {page}/{total_pages} • tap a title to open its episodes."))
+    return _shell("❤ Favorites", body)
+
+
+def fsub_admin_card(channels: list[dict], status_lines: list[tuple[str, str]]) -> str:
+    if channels:
+        rows = []
+        for ch in channels:
+            mode = "join request" if str(ch.get("mode")) == "on" else "join channel"
+            rows.append([f"<b>{escape(ch.get('title') or str(ch['chat_id']))}</b>",
+                         f"<code>{ch['chat_id']}</code> • {mode}"])
+        body = rich_kv_table(rows)
+    else:
+        body = rich_note("No force-sub channels yet. Add one with /fsubadd &lt;channel&gt;.")
+    body += rich_kv_table(status_lines)
+    return _shell("📡 Force-sub channels", body)
+
+
+def user_channels_card(channels: list[dict], brand: str) -> str:
+    pairs = [("🎨 Your brand", escape(brand or "—"))]
+    if channels:
+        rows = [[f"<b>{escape(c.get('title') or str(c['chat_id']))}</b>",
+                 f"<code>{c['chat_id']}</code>"] for c in channels]
+        body = rich_kv_table(pairs) + rich_table(["<b>Channel</b>", "<b>ID</b>"], rows)
+    else:
+        body = rich_kv_table(pairs) + rich_note("No channels yet. Add one with /addchnl &lt;channel&gt;.")
+    return _shell("🗂️ Poster channels", body)
+
+
+def mapped_card(mappings: list[dict]) -> str:
+    if not mappings:
+        return _shell("🗺️ Mapped channels",
+                      "<p>No mapped channels yet.</p>"
+                      + rich_note("Use /setmap &lt;channel&gt; &lt;anime name&gt; to map a series to its channel."))
+    rows = []
+    for m in mappings:
+        link = ""
+        if m.get("username"):
+            link = f"t.me/{m['username']}"
+        elif m.get("invite_link"):
+            link = "private invite"
+        rows.append([escape(m["anime_key"]), f"{escape(m.get('title') or m['chat_id'])} ({link or m['chat_id']})"])
+    body = rich_table(["<b>Anime</b>", "<b>Channel</b>"], rows) + rich_note(
+        "New episodes of a mapped anime go to its channel. The main channel shows a 📥 Download button.")
+    return _shell("🗺️ Mapped channels", body)
+
+
+def range_prompt_card(title: str, count: int, *, max_count: int = 100, manga: bool = False) -> str:
+    unit = "chapters" if manga else "episodes"
+    body = (
+        f"<p><b>{escape(title)}</b> — {count} {unit}</p>"
+        + rich_note("Send a range: <code>1-12</code>, <code>5-</code> or <code>all</code>."
+                    f" Max {max_count} {unit} per request.")
+    )
+    return _shell("🔢 Batch range", body)
+
+
+def brand_card(brand: str) -> str:
+    return _shell("🎨 Poster brand", f"<p>Current brand: <b>{escape(brand or '—')}</b></p>"
+                  + rich_note("Send the new brand text, e.g. <code>My Anime World</code>. "
+                              "It is drawn on every poster you make."))
+
+
+def channel_pick_card(channels: list[dict], has_poster: bool) -> str:
+    if not channels:
+        return _shell("📣 Post to channel",
+                      "<p>You have no channels yet.</p>"
+                      + rich_note("Add one with /addchnl &lt;@channel or link&gt;, then come back."))
+    rows = [[f"<b>{escape(c.get('title') or str(c['chat_id']))}</b>", f"<code>{c['chat_id']}</code>"]
+            for c in channels]
+    note = "Pick the channel that will get the poster." if has_poster else \
+        "Pick a channel. Render a poster first (/poster) to post the image, or send text to post a text card."
+    return _shell("📣 Post to channel", rich_kv_table(rows) + rich_note(note))

@@ -97,6 +97,33 @@ def episode_caption(*, title: str, season: str | int, episode: str | int,
     return cap[:LIMIT] if len(cap) <= LIMIT else (head + tail)[:LIMIT]
 
 
+def pager_rows(data_for, page: int, total_pages: int, *, jump: int = 10,
+               jump_label: tuple[str, str] = ("⏪ -100", "+100 ⏩")) -> list[list]:
+    """Navigation rows with ±100 jumps (AniwatchTvdl parity).
+
+    ``data_for(page)`` returns the callback data for a page number.  Every list
+    uses 10 items per page, so a 10-page jump is 100 items.
+    """
+    total_pages = max(1, int(total_pages))
+    page = max(1, min(int(page), total_pages))
+    nav = []
+    if page > 1:
+        nav.append(btn("◀ Prev", data_for(page - 1), style=PRIMARY))
+    nav.append(btn(f"• {page}/{total_pages} •", "noop", style=DEFAULT))
+    if page < total_pages:
+        nav.append(btn("Next ▶", data_for(page + 1), style=PRIMARY))
+    rows = [nav]
+    if total_pages > jump:
+        jump_row = []
+        if page - jump >= 1:
+            jump_row.append(btn(jump_label[0], data_for(page - jump), style=PRIMARY, raw=True))
+        if page + jump <= total_pages:
+            jump_row.append(btn(jump_label[1], data_for(page + jump), style=PRIMARY, raw=True))
+        if jump_row:
+            rows.append(jump_row)
+    return rows
+
+
 def encode_deeplink(ep_key: str, qkey: str | int) -> str:
     """Token for a t.me/<bot>?start=dl_<token> deep link (AniwatchTvdl style)."""
     import base64
@@ -207,8 +234,9 @@ def _ep_number(ep) -> str:
 
 
 def episode_list_buttons(token: str, idx: int, episodes: list, page: int = 1,
-                         per_page: int = 10):
-    """Paginated episode buttons. Callback: aq:{token}:{idx}:{episode}."""
+                         per_page: int = 10, *, fav: bool | None = None,
+                         has_range: bool = True):
+    """Paginated episode buttons: aq:{token}:{idx}:{episode}, ±100 jumps, range + favorites."""
     total_pages = max(1, (len(episodes) + per_page - 1) // per_page)
     page = max(1, min(page, total_pages))
     start = (page - 1) * per_page
@@ -223,13 +251,14 @@ def episode_list_buttons(token: str, idx: int, episodes: list, page: int = 1,
     if current:
         rows.append(current)
 
-    nav = []
-    if page > 1:
-        nav.append(btn("◀ Prev", f"ae:{token}:{idx}:{page - 1}", style=PRIMARY))
-    nav.append(btn(f"• {page}/{total_pages} •", "noop", style=DEFAULT))
-    if page < total_pages:
-        nav.append(btn("Next ▶", f"ae:{token}:{idx}:{page + 1}", style=PRIMARY))
-    rows.append(nav)
+    rows.extend(pager_rows(lambda p: f"ae:{token}:{idx}:{p}", page, total_pages))
+    tools = [btn("🔢 Range", f"arng:{token}:{idx}", style=SUCCESS, raw=True)] if has_range else []
+    if fav is True:
+        tools.append(btn("❤ Remove fav", f"rfav:{token}:{idx}:{page}", style=DANGER, raw=True))
+    elif fav is False:
+        tools.append(btn("🤍 Add fav", f"afav:{token}:{idx}:{page}", style=SUCCESS, raw=True))
+    if tools:
+        rows.append(tools)
     rows.append([
         btn("🎬 Latest", f"aq:{token}:{idx}:{_ep_number(chunk[-1]) if chunk else '1'}",
             style=SUCCESS),
@@ -238,8 +267,8 @@ def episode_list_buttons(token: str, idx: int, episodes: list, page: int = 1,
     return kb(*rows)
 
 
-def search_result_buttons(token: str, results: list, page: int = 1, per_page: int = 6):
-    """Anime search results. Callback: ap:{token}:{idx}."""
+def search_result_buttons(token: str, results: list, page: int = 1, per_page: int = 10):
+    """Anime search results. Callback: ap:{token}:{idx}, ±100 jumps."""
     total_pages = max(1, (len(results) + per_page - 1) // per_page)
     page = max(1, min(page, total_pages))
     start = (page - 1) * per_page
@@ -247,13 +276,7 @@ def search_result_buttons(token: str, results: list, page: int = 1, per_page: in
     for i, r in enumerate(results[start:start + per_page], start + 1):
         title = r.title if hasattr(r, "title") else r.get("title", "?")
         rows.append([btn(f"{i}. {title}"[:54], f"ap:{token}:{i - 1}", style=PRIMARY, raw=True)])
-    nav = []
-    if page > 1:
-        nav.append(btn("◀ Prev", f"as:{token}:{page - 1}", style=PRIMARY))
-    nav.append(btn(f"• {page}/{total_pages} •", "noop", style=DEFAULT))
-    if page < total_pages:
-        nav.append(btn("Next ▶", f"as:{token}:{page + 1}", style=PRIMARY))
-    rows.append(nav)
+    rows.extend(pager_rows(lambda p: f"as:{token}:{p}", page, total_pages))
     rows.append([btn("🏠 Home", "home", style=DANGER)])
     return kb(*rows)
 
@@ -261,8 +284,8 @@ def search_result_buttons(token: str, results: list, page: int = 1, per_page: in
 # ---------------------------------------------------------------------------
 # Tube (video-tube source kind) buttons
 # ---------------------------------------------------------------------------
-def tube_result_buttons(token: str, results: list, page: int = 1, per_page: int = 6):
-    """Tube search results. Callbacks: tpick:{token}:{idx}, tsearch:{token}:{page}."""
+def tube_result_buttons(token: str, results: list, page: int = 1, per_page: int = 10):
+    """Tube search results. Callbacks: tpick:{token}:{idx}, tsearch:{token}:{page}, ±100 jumps."""
     total_pages = max(1, (len(results) + per_page - 1) // per_page)
     page = max(1, min(page, total_pages))
     start = (page - 1) * per_page
@@ -272,13 +295,7 @@ def tube_result_buttons(token: str, results: list, page: int = 1, per_page: int 
         src = r.source_name if hasattr(r, "source_name") else r.get("source_name", "")
         label = f"{title} • {src}" if src else str(title)
         rows.append([btn(label[:54], f"tpick:{token}:{i}", style=PRIMARY, raw=True)])
-    nav = []
-    if page > 1:
-        nav.append(btn("◀ Prev", f"tsearch:{token}:{page - 1}", style=PRIMARY))
-    nav.append(btn(f"• {page}/{total_pages} •", "noop", style=DEFAULT))
-    if page < total_pages:
-        nav.append(btn("Next ▶", f"tsearch:{token}:{page + 1}", style=PRIMARY))
-    rows.append(nav)
+    rows.extend(pager_rows(lambda p: f"tsearch:{token}:{p}", page, total_pages))
     rows.append([btn("🏠 Home", "home", style=DANGER)])
     return kb(*rows)
 
@@ -301,5 +318,31 @@ def tube_quality_buttons(token: str, idx: int):
     rows.append([
         btn("◀ Results", f"tb:{token}", style=DANGER),
         btn("🏠 Home", "home", style=PRIMARY),
+    ])
+    return kb(*rows)
+
+
+def range_quality_buttons(token: str, idx: int, start_ep: str, end_ep: str,
+                          selected: list[int] | None = None):
+    """Toggle qualities for a range download ('1-12' / 'all')."""
+    from config import QUALITIES
+    from autoanime.services.encoder import get_profile
+
+    chosen = set(selected or [])
+    rows, current = [], []
+    for qi, key in enumerate(QUALITIES):
+        prof = get_profile(key)
+        mark = "✅ " if qi in chosen else ""
+        current.append(btn(f"{mark}{prof.label}",
+                           f"arq:{token}:{idx}:{start_ep}:{end_ep}:{qi}",
+                           style=SUCCESS if qi in chosen else PRIMARY, raw=True))
+        if len(current) == 2:
+            rows.append(current)
+            current = []
+    if current:
+        rows.append(current)
+    rows.append([
+        btn("📥 Start Download", f"arr:{token}:{idx}:{start_ep}:{end_ep}", style=SUCCESS, raw=True),
+        btn("◀ Episodes", f"ae:{token}:{idx}:1", style=DANGER),
     ])
     return kb(*rows)
